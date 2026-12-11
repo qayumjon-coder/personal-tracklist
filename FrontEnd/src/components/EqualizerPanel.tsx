@@ -148,11 +148,13 @@ export function EqualizerPanel({ eq, setBass, setMid, setTreble, activeEffect, s
 
   const effects: { id: AudioEffect; label: string }[] = [
     { id: 'none', label: 'OFF' },
-    { id: 'underwater', label: 'ABYSS' },
-    { id: 'radio', label: 'LO-FI' },
-    { id: '8d', label: '8D ORBIT' },
+    { id: 'slowed-reverb', label: 'SLOWED+RVB' },
+    { id: 'nightcore', label: 'NIGHTCORE' },
     { id: 'bass-boost', label: 'BASS MAX' },
-    { id: 'echo', label: 'VOID' }
+    { id: '8d', label: '8D ORBIT' },
+    { id: 'echo', label: 'VOID' },
+    { id: 'radio', label: 'LO-FI' },
+    { id: 'underwater', label: 'ABYSS' },
   ];
 
   const presets = [

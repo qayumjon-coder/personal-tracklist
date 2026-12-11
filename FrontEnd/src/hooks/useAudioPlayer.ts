@@ -5,7 +5,73 @@ import type { Song } from "../types/Song";
 import { toast } from "sonner";
 
 export type RepeatMode = "off" | "one" | "all";
-export type AudioEffect = "none" | "underwater" | "radio" | "8d" | "bass-boost" | "echo";
+export type AudioEffect =
+  | "none"
+  | "underwater"
+  | "radio"
+  | "8d"
+  | "bass-boost"
+  | "echo"
+  | "slowed-reverb"
+  | "nightcore";
+
+function createHallImpulse(
+  ctx: AudioContext,
+  durationSec = 2.6,
+  decay = 2.4,
+  attackSec = 0
+): AudioBuffer {
+  const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+  const attackSamples = Math.min(length, Math.floor(ctx.sampleRate * attackSec));
+  const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    for (let i = 0; i < length; i++) {
+      const attackEnv = attackSamples > 0 && i < attackSamples ? i / attackSamples : 1;
+      const tailEnv = Math.pow(1 - i / length, decay);
+      data[i] = (Math.random() * 2 - 1) * attackEnv * tailEnv;
+    }
+  }
+  return impulse;
+}
+
+function fetchVoidImpulse(
+  ctx: AudioContext,
+  convolver: ConvolverNode,
+  activeCtxRef: { current: AudioContext | null },
+  stateRef: { current: 'idle' | 'loading' | 'loaded' }
+) {
+  if (stateRef.current !== 'idle') return;
+  stateRef.current = 'loading';
+  const irUrl = `${import.meta.env.BASE_URL}audio/void-ir.wav`;
+  fetch(irUrl)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.arrayBuffer();
+    })
+    .then((arr) => ctx.decodeAudioData(arr))
+    .then((decoded) => {
+      if (activeCtxRef.current === ctx) {
+        convolver.buffer = decoded;
+        stateRef.current = 'loaded';
+      }
+    })
+    .catch((err) => {
+      console.warn("Void IR load failed, keeping synthetic fallback:", err);
+      stateRef.current = 'idle';
+    });
+}
+
+function setAudioPreservesPitch(audio: HTMLAudioElement, preserve: boolean) {
+  const anyAudio = audio as HTMLAudioElement & {
+    preservesPitch?: boolean;
+    mozPreservesPitch?: boolean;
+    webkitPreservesPitch?: boolean;
+  };
+  if ('preservesPitch' in anyAudio) anyAudio.preservesPitch = preserve;
+  if ('mozPreservesPitch' in anyAudio) anyAudio.mozPreservesPitch = preserve;
+  if ('webkitPreservesPitch' in anyAudio) anyAudio.webkitPreservesPitch = preserve;
+}
 
 export function useAudioPlayer(songs: { url: string; id?: number; title?: string; artist?: string; coverUrl?: string }[]) {
   const [index, setIndex] = useState(0);
@@ -54,18 +120,47 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
 
   // FX State
   const [activeEffect, setActiveEffectState] = useState<AudioEffect>("none");
+  const activeEffectRef = useRef<AudioEffect>("none");
+  const preFxRateRef = useRef<number | null>(null);
   const effectNodesRef = useRef<{
     underwater: BiquadFilterNode | null;
     radio: BiquadFilterNode | null;
     panner: StereoPannerNode | null;
     eightDLowpass: BiquadFilterNode | null;
-    eightDReverb: DelayNode | null;
+    eightDReverb: ConvolverNode | null;
     eightDReverbGain: GainNode | null;
     bassBoost: BiquadFilterNode | null;
-    echoDelay: DelayNode | null;
-    echoGain: GainNode | null;
-  }>({ underwater: null, radio: null, panner: null, eightDLowpass: null, eightDReverb: null, eightDReverbGain: null, bassBoost: null, echoDelay: null, echoGain: null });
+    voidDryGain: GainNode | null;
+    voidPreDelay: DelayNode | null;
+    voidHighpass: BiquadFilterNode | null;
+    voidLowpass: BiquadFilterNode | null;
+    voidConvolver: ConvolverNode | null;
+    voidWetGain: GainNode | null;
+    reverbConvolver: ConvolverNode | null;
+    reverbLowpass: BiquadFilterNode | null;
+    reverbWetGain: GainNode | null;
+    nightcoreShelf: BiquadFilterNode | null;
+  }>({
+    underwater: null,
+    radio: null,
+    panner: null,
+    eightDLowpass: null,
+    eightDReverb: null,
+    eightDReverbGain: null,
+    bassBoost: null,
+    voidDryGain: null,
+    voidPreDelay: null,
+    voidHighpass: null,
+    voidLowpass: null,
+    voidConvolver: null,
+    voidWetGain: null,
+    reverbConvolver: null,
+    reverbLowpass: null,
+    reverbWetGain: null,
+    nightcoreShelf: null,
+  });
   const pannerRafRef = useRef<number | null>(null);
+  const voidIrStateRef = useRef<'idle' | 'loading' | 'loaded'>('idle');
 
   // 1. Initialize Audio Element and Context
   useEffect(() => {
@@ -112,20 +207,44 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
         eightDLowpass.type = 'lowpass';
         eightDLowpass.frequency.value = 20000;
         
-        const eightDReverb = ctx.createDelay();
-        eightDReverb.delayTime.value = 0.05; // 50ms room delay
+        const eightDReverb = ctx.createConvolver();
+        eightDReverb.buffer = createHallImpulse(ctx, 0.85, 3.2);
         const eightDReverbGain = ctx.createGain();
-        eightDReverbGain.gain.value = 0.25;
+        eightDReverbGain.gain.value = 0.18;
         
         const bassBoost = ctx.createBiquadFilter();
         bassBoost.type = 'lowshelf';
         bassBoost.frequency.value = 150;
         bassBoost.gain.value = 15;
 
-        const echoDelay = ctx.createDelay();
-        echoDelay.delayTime.value = 0.3; // 300ms
-        const echoGain = ctx.createGain();
-        echoGain.gain.value = 0.4; // feedback amount
+        const voidDryGain = ctx.createGain();
+        voidDryGain.gain.value = 0.78;
+        const voidPreDelay = ctx.createDelay();
+        voidPreDelay.delayTime.value = 0.055; // Clearer separation before studio plate blooms
+        const voidHighpass = ctx.createBiquadFilter();
+        voidHighpass.type = 'highpass';
+        voidHighpass.frequency.value = 140; // Keep sub-bass tight and clean
+        const voidLowpass = ctx.createBiquadFilter();
+        voidLowpass.type = 'lowpass';
+        voidLowpass.frequency.value = 4200; // More airy studio plate presence without harshness
+        const voidConvolver = ctx.createConvolver();
+        voidConvolver.buffer = createHallImpulse(ctx, 3.6, 2.5, 0.055); // Instant fallback until real IR loads
+        const voidWetGain = ctx.createGain();
+        voidWetGain.gain.value = 0.75;
+        fetchVoidImpulse(ctx, voidConvolver, audioContextRef, voidIrStateRef);
+
+        const reverbConvolver = ctx.createConvolver();
+        reverbConvolver.buffer = createHallImpulse(ctx, 2.6, 2.4);
+        const reverbLowpass = ctx.createBiquadFilter();
+        reverbLowpass.type = 'lowpass';
+        reverbLowpass.frequency.value = 3800;
+        const reverbWetGain = ctx.createGain();
+        reverbWetGain.gain.value = 0.48;
+
+        const nightcoreShelf = ctx.createBiquadFilter();
+        nightcoreShelf.type = 'highshelf';
+        nightcoreShelf.frequency.value = 4500;
+        nightcoreShelf.gain.value = 4;
 
         const source = ctx.createMediaElementSource(audio);
         source.connect(bassFilter);
@@ -142,7 +261,8 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
         trebleFilterRef.current = trebleFilter;
         effectNodesRef.current = { 
           underwater, radio, panner, eightDLowpass, eightDReverb, eightDReverbGain, 
-          bassBoost, echoDelay, echoGain 
+          bassBoost, voidDryGain, voidPreDelay, voidHighpass, voidLowpass, voidConvolver, voidWetGain,
+          reverbConvolver, reverbLowpass, reverbWetGain, nightcoreShelf
         };
       } catch (e) {
         console.error("Audio Context Error:", e);
@@ -216,12 +336,14 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
     };
   }, []);
 
-  // Apply playback rate changes
+  // Apply playback rate & pitch-preserve mode
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
     audio.playbackRate = playbackRate;
-  }, [playbackRate]);
+    const isPitchShiftFx = activeEffect === 'slowed-reverb' || activeEffect === 'nightcore';
+    setAudioPreservesPitch(audio, !isPitchShiftFx);
+  }, [playbackRate, activeEffect]);
 
   const setPlaybackRate = (rate: number) => {
     const clamped = Math.round(rate * 10) / 10; // round to 1 decimal
@@ -429,12 +551,12 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
   }, [sleepTimerMode]);
 
   // Public Methods
-  const ensureAudioContext = async () => {
+  const ensureAudioContext = useCallback(async () => {
     setupContextRef.current();
     if (audioContextRef.current?.state === 'suspended') {
       await audioContextRef.current.resume().catch(() => {});
     }
-  };
+  }, []);
 
   const play = async () => {
     await ensureAudioContext();
@@ -543,7 +665,26 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
 
   const setEffect = (effect: AudioEffect) => {
     setupContextRef.current();
+    const prevEffect = activeEffectRef.current;
+    activeEffectRef.current = effect;
     setActiveEffectState(effect);
+
+    const isPitchPreset = effect === 'slowed-reverb' || effect === 'nightcore';
+    const wasPitchPreset = prevEffect === 'slowed-reverb' || prevEffect === 'nightcore';
+
+    if (isPitchPreset) {
+      if (!wasPitchPreset) {
+        preFxRateRef.current = playbackRate;
+      }
+      setPlaybackRate(effect === 'slowed-reverb' ? 0.8 : 1.2);
+      if (audioRef.current) setAudioPreservesPitch(audioRef.current, false);
+    } else if (wasPitchPreset) {
+      const restoreRate = preFxRateRef.current ?? 1;
+      preFxRateRef.current = null;
+      setPlaybackRate(restoreRate);
+      if (audioRef.current) setAudioPreservesPitch(audioRef.current, true);
+    }
+
     const ctx = audioContextRef.current;
     const eqOut = trebleFilterRef.current;
     const analyser = analyserRef.current;
@@ -562,8 +703,16 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
     if (fx.eightDReverb) fx.eightDReverb.disconnect();
     if (fx.eightDReverbGain) fx.eightDReverbGain.disconnect();
     if (fx.bassBoost) fx.bassBoost.disconnect();
-    if (fx.echoDelay) fx.echoDelay.disconnect();
-    if (fx.echoGain) fx.echoGain.disconnect();
+    if (fx.voidDryGain) fx.voidDryGain.disconnect();
+    if (fx.voidPreDelay) fx.voidPreDelay.disconnect();
+    if (fx.voidHighpass) fx.voidHighpass.disconnect();
+    if (fx.voidLowpass) fx.voidLowpass.disconnect();
+    if (fx.voidConvolver) fx.voidConvolver.disconnect();
+    if (fx.voidWetGain) fx.voidWetGain.disconnect();
+    if (fx.reverbConvolver) fx.reverbConvolver.disconnect();
+    if (fx.reverbLowpass) fx.reverbLowpass.disconnect();
+    if (fx.reverbWetGain) fx.reverbWetGain.disconnect();
+    if (fx.nightcoreShelf) fx.nightcoreShelf.disconnect();
     
     // Stop 8D animation frame
     if (pannerRafRef.current) {
@@ -584,44 +733,77 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
         eqOut.connect(fx.radio!);
         fx.radio!.connect(analyser);
         break;
-      case "8d":
+      case "8d": {
         eqOut.connect(fx.panner!);
         fx.panner!.connect(fx.eightDLowpass!);
         fx.eightDLowpass!.connect(analyser);
-        
-        // Add room reverb for 8D (slapback + subtle dampened feedback only when 8D active)
-        fx.eightDLowpass!.connect(fx.eightDReverb!);
-        fx.eightDReverb!.connect(fx.eightDReverbGain!);
-        fx.eightDReverbGain!.connect(fx.eightDReverb!);
-        fx.eightDReverb!.connect(analyser);
+
+        // Subtle diffused room ambience (ConvolverNode, no discrete delay feedback)
+        if (fx.eightDReverb && fx.eightDReverbGain) {
+          fx.eightDLowpass!.connect(fx.eightDReverb);
+          fx.eightDReverb.connect(fx.eightDReverbGain);
+          fx.eightDReverbGain.connect(analyser);
+        }
 
         const startTime = ctx.currentTime;
         const panLoop = () => {
            if (fx.panner && fx.eightDLowpass && audioContextRef.current) {
              const elapsed = audioContextRef.current.currentTime - startTime;
-             // Pan left to right
-             fx.panner.pan.value = Math.sin(elapsed * Math.PI / 4); 
-             
-             // Depth (Front to Back). cos(t) > 0 is front, cos(t) < 0 is back.
+             // Pan left to right smoothly
+             fx.panner.pan.value = Math.sin(elapsed * Math.PI / 4);
+
+             // Depth (Front to Back): subtle high-frequency rolloff when behind head
              const depth = Math.cos(elapsed * Math.PI / 4);
-             const minFreq = 2000;  // Muffled when behind
-             const maxFreq = 20000; // Bright when in front
+             const minFreq = 3200;
+             const maxFreq = 20000;
              fx.eightDLowpass.frequency.value = minFreq + ((depth + 1) / 2) * (maxFreq - minFreq);
            }
            pannerRafRef.current = requestAnimationFrame(panLoop);
         };
         panLoop();
         break;
+      }
       case "bass-boost":
         eqOut.connect(fx.bassBoost!);
         fx.bassBoost!.connect(analyser);
         break;
       case "echo":
-        eqOut.connect(analyser); // Dry
-        eqOut.connect(fx.echoDelay!); // Wet
-        fx.echoDelay!.connect(fx.echoGain!);
-        fx.echoGain!.connect(fx.echoDelay!); // Feedback
-        fx.echoDelay!.connect(analyser);
+        if (fx.voidDryGain && fx.voidPreDelay && fx.voidHighpass && fx.voidLowpass && fx.voidConvolver && fx.voidWetGain) {
+          if (voidIrStateRef.current === 'idle') {
+            fetchVoidImpulse(ctx, fx.voidConvolver, audioContextRef, voidIrStateRef);
+          }
+
+          // Balanced crisp dry signal
+          eqOut.connect(fx.voidDryGain);
+          fx.voidDryGain.connect(analyser);
+
+          // Real studio plate Impulse Response (pre-delayed & band-shaped)
+          eqOut.connect(fx.voidPreDelay);
+          fx.voidPreDelay.connect(fx.voidHighpass);
+          fx.voidHighpass.connect(fx.voidLowpass);
+          fx.voidLowpass.connect(fx.voidConvolver);
+          fx.voidConvolver.connect(fx.voidWetGain);
+          fx.voidWetGain.connect(analyser);
+        } else {
+          eqOut.connect(analyser);
+        }
+        break;
+      case "slowed-reverb":
+        eqOut.connect(analyser); // Warm dry
+        if (fx.reverbConvolver && fx.reverbLowpass && fx.reverbWetGain) {
+          eqOut.connect(fx.reverbConvolver);
+          fx.reverbConvolver.connect(fx.reverbLowpass);
+          fx.reverbLowpass.connect(fx.reverbWetGain);
+          fx.reverbWetGain.connect(analyser);
+        }
+        break;
+      case "nightcore":
+        if (fx.nightcoreShelf) {
+          eqOut.connect(fx.nightcoreShelf);
+          fx.nightcoreShelf.connect(analyser);
+        } else {
+          eqOut.connect(analyser);
+        }
         break;
     }
   };
@@ -661,6 +843,97 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
   const sleepTimer = sleepTimerMode === 'end-of-track'
     ? 'END'
     : (sleepTimerSeconds !== null ? Math.ceil(sleepTimerSeconds / 60) : null);
+
+  // Sync MediaSession API metadata, playback state, position & OS media keys
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+
+    const currentSong = songs[index];
+    if (!currentSong) {
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = 'none';
+      return;
+    }
+
+    const rawCover = currentSong.coverUrl || '/default-cover.png';
+    let resolvedCover = rawCover;
+    try {
+      resolvedCover = new URL(rawCover, window.location.origin).href;
+    } catch {
+      resolvedCover = `${window.location.origin}/default-cover.png`;
+    }
+
+    if (typeof MediaMetadata !== 'undefined') {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentSong.title || 'Unknown Track',
+        artist: currentSong.artist || 'Unknown Artist',
+        album: 'Fronto Music',
+        artwork: [
+          { src: resolvedCover, sizes: '512x512', type: 'image/jpeg' },
+        ],
+      });
+    }
+
+    navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+
+    const audio = audioRef.current;
+    if (audio && isFinite(audio.duration) && audio.duration > 0 && 'setPositionState' in navigator.mediaSession) {
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: audio.duration,
+          playbackRate: audio.playbackRate || 1,
+          position: Math.min(audio.duration, Math.max(0, audio.currentTime || 0)),
+        });
+      } catch {
+        // Ignore transient position errors before metadata stabilizes
+      }
+    }
+  }, [songs, index, playing, duration, playbackRate]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+
+    const actions: Array<[MediaSessionAction, MediaSessionActionHandler | null]> = [
+      ['play', () => { ensureAudioContext(); setPlaying(true); setAudioError(null); }],
+      ['pause', () => { setPlaying(false); }],
+      ['previoustrack', () => { prevRef.current(); }],
+      ['nexttrack', () => { nextRef.current(); }],
+      ['seekbackward', (details) => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        audio.currentTime = Math.max(0, audio.currentTime - (details.seekOffset || 10));
+      }],
+      ['seekforward', (details) => {
+        const audio = audioRef.current;
+        if (!audio || !isFinite(audio.duration)) return;
+        audio.currentTime = Math.min(audio.duration, audio.currentTime + (details.seekOffset || 10));
+      }],
+      ['seekto', (details) => {
+        const audio = audioRef.current;
+        if (!audio || details.seekTime === undefined || !isFinite(audio.duration)) return;
+        audio.currentTime = Math.max(0, Math.min(audio.duration, details.seekTime));
+      }],
+    ];
+
+    actions.forEach(([action, handler]) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // Ignore unsupported MediaSession actions on specific browsers
+      }
+    });
+
+    return () => {
+      actions.forEach(([action]) => {
+        try {
+          ms.setActionHandler(action, null);
+        } catch {
+          // Ignore cleanup errors
+        }
+      });
+    };
+  }, [ensureAudioContext]);
 
   return {
     index, playing, volume, isMuted, duration,

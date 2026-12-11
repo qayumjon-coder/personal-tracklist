@@ -6,9 +6,26 @@ interface VisualizerProps {
   analyser?: AnalyserNode | null;
   position?: 'center' | 'bottom';
   coverUrl?: string;
+  trackKey?: number | string;
+  audioRef?: React.RefObject<HTMLAudioElement | null>;
+  duration?: number;
+  playbackRate?: number;
+  onSeek?: (percentage: number) => void;
+  onTogglePlay?: () => void;
 }
 
-export function Visualizer({ playing, analyser, position = 'center', coverUrl }: VisualizerProps) {
+export function Visualizer({
+  playing,
+  analyser,
+  position = 'center',
+  coverUrl,
+  trackKey,
+  audioRef,
+  duration,
+  playbackRate,
+  onSeek,
+  onTogglePlay,
+}: VisualizerProps) {
   const { visualizerMode, theme } = useSettings();
   const accentColorRef = useRef('#00E5FF');
   const accentRgbRef = useRef('0, 255, 255');
@@ -854,7 +871,18 @@ export function Visualizer({ playing, analyser, position = 'center', coverUrl }:
 
   if (visualizerMode === 'vinyl') {
     return position === 'center' ? (
-      <VinylDiscVisualizer playing={playing} analyser={analyser} coverUrl={coverUrl} variant="zen" />
+      <VinylDiscVisualizer
+        playing={playing}
+        analyser={analyser}
+        coverUrl={coverUrl}
+        trackKey={trackKey}
+        audioRef={audioRef}
+        duration={duration}
+        playbackRate={playbackRate}
+        onSeek={onSeek}
+        onTogglePlay={onTogglePlay}
+        variant="zen"
+      />
     ) : null;
   }
 
@@ -1263,12 +1291,55 @@ interface VinylDiscVisualizerProps {
   playing: boolean;
   analyser?: AnalyserNode | null;
   coverUrl?: string;
+  trackKey?: number | string;
+  audioRef?: React.RefObject<HTMLAudioElement | null>;
+  duration?: number;
+  playbackRate?: number;
+  onSeek?: (percentage: number) => void;
+  onTogglePlay?: () => void;
   variant?: 'sleeve' | 'zen';
 }
 
-export function VinylDiscVisualizer({ playing, analyser, coverUrl, variant = 'sleeve' }: VinylDiscVisualizerProps) {
+function formatScrubTime(secs: number) {
+  if (!isFinite(secs) || secs < 0) return '0:00';
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+export function VinylDiscVisualizer({
+  playing,
+  analyser,
+  coverUrl,
+  trackKey,
+  audioRef,
+  duration = 0,
+  playbackRate = 1,
+  onSeek,
+  onTogglePlay,
+  variant = 'sleeve',
+}: VinylDiscVisualizerProps) {
   const discGlowRef = useRef<HTMLDivElement>(null);
+  const spinLayerRef = useRef<HTMLDivElement>(null);
+  const tonearmRef = useRef<HTMLDivElement>(null);
   const animationRef = useRef<number | null>(null);
+
+  // Physics refs to avoid 60fps React re-renders
+  const angleRef = useRef(0);
+  const velocityRef = useRef(0); // deg/sec
+  const armAngleRef = useRef(-8);
+  const isDraggingRef = useRef(false);
+  const dragPointerIdRef = useRef<number | null>(null);
+  const lastPointerAngleRef = useRef(0);
+  const startClientPosRef = useRef({ x: 0, y: 0 });
+  const movedDistRef = useRef(0);
+  const scrubTimeRef = useRef(0);
+
+  const [scrubDisplay, setScrubDisplay] = useState<string | null>(null);
+  const [isSwapping, setIsSwapping] = useState(false);
+  const [displayedCover, setDisplayedCover] = useState(coverUrl);
+  const prevTrackKeyRef = useRef(trackKey);
+
   const [reducedMotion, setReducedMotion] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false
   );
@@ -1280,118 +1351,319 @@ export function VinylDiscVisualizer({ playing, analyser, coverUrl, variant = 'sl
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Subtle bass-reactive halo pulse on the vinyl rim without triggering React re-renders
+  // Physical record-swap animation when track changes
+  useEffect(() => {
+    if (prevTrackKeyRef.current === trackKey) {
+      const syncTimer = window.setTimeout(() => setDisplayedCover(coverUrl), 0);
+      return () => window.clearTimeout(syncTimer);
+    }
+    prevTrackKeyRef.current = trackKey;
+
+    if (reducedMotion) {
+      const quickTimer = window.setTimeout(() => setDisplayedCover(coverUrl), 0);
+      return () => window.clearTimeout(quickTimer);
+    }
+
+    const startSwapTimer = window.setTimeout(() => setIsSwapping(true), 0);
+    const swapLabelTimer = window.setTimeout(() => {
+      setDisplayedCover(coverUrl);
+      setIsSwapping(false);
+    }, 280);
+
+    return () => {
+      window.clearTimeout(startSwapTimer);
+      window.clearTimeout(swapLabelTimer);
+    };
+  }, [trackKey, coverUrl, reducedMotion]);
+
+  // Motor inertia, progress-driven tonearm & bass rim glow loop
   useEffect(() => {
     const bufferLength = analyser ? analyser.frequencyBinCount : 0;
     const dataArray = new Uint8Array(bufferLength);
     let smoothBass = 0;
+    let lastTime = performance.now();
 
     const animate = () => {
-      if (document.hidden) {
-        if (playing) animationRef.current = requestAnimationFrame(animate);
-        return;
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      if (!document.hidden) {
+        // 1. Motor inertia (spin-up & coast-down) scaled by playbackRate
+        const targetVel = playing && !isSwapping && !isDraggingRef.current && !reducedMotion
+          ? 80 * Math.max(0.25, playbackRate)
+          : 0;
+
+        if (!isDraggingRef.current && !reducedMotion) {
+          if (targetVel > velocityRef.current) {
+            velocityRef.current += (targetVel - velocityRef.current) * Math.min(1, dt * 4.5);
+          } else {
+            velocityRef.current += (targetVel - velocityRef.current) * Math.min(1, dt * 3.0);
+          }
+          if (Math.abs(velocityRef.current) < 0.2 && targetVel === 0) {
+            velocityRef.current = 0;
+          }
+          angleRef.current = (angleRef.current + velocityRef.current * dt) % 360;
+        }
+
+        if (spinLayerRef.current) {
+          spinLayerRef.current.style.transform = `rotate(${angleRef.current.toFixed(2)}deg)`;
+        }
+
+        // 2. Progress-driven tonearm sweep (outer groove ~18deg -> inner run-out ~38deg)
+        const el = audioRef?.current;
+        const totalDur = (el && isFinite(el.duration) && el.duration > 0) ? el.duration : duration;
+        const curTime = el ? el.currentTime : 0;
+        const progress = totalDur > 0 ? Math.max(0, Math.min(1, curTime / totalDur)) : 0;
+
+        const targetArmAngle = isSwapping
+          ? -8
+          : (playing || isDraggingRef.current)
+            ? 18 + progress * 20
+            : -6;
+
+        armAngleRef.current += (targetArmAngle - armAngleRef.current) * Math.min(1, dt * 6.5);
+        if (tonearmRef.current) {
+          tonearmRef.current.style.transform = `rotate(${armAngleRef.current.toFixed(2)}deg)`;
+        }
+
+        // 3. Bass-reactive rim halo
+        let rawBass = 0;
+        if (playing && analyser && bufferLength > 0) {
+          analyser.getByteFrequencyData(dataArray);
+          const bassBins = Math.max(4, Math.floor(bufferLength * 0.12));
+          let sum = 0;
+          for (let i = 0; i < bassBins; i++) sum += dataArray[i] || 0;
+          rawBass = sum / (bassBins * 255);
+        }
+
+        smoothBass += (rawBass - smoothBass) * (rawBass > smoothBass ? 0.35 : 0.08);
+
+        if (discGlowRef.current) {
+          const glowAlpha = (0.12 + smoothBass * 0.36).toFixed(3);
+          const spread = Math.round(14 + smoothBass * 28);
+          discGlowRef.current.style.boxShadow = `0 0 ${spread}px rgba(var(--accent-rgb), ${glowAlpha}), inset 0 0 18px rgba(0, 0, 0, 0.92)`;
+        }
       }
 
-      let rawBass = 0;
-      if (playing && analyser && bufferLength > 0) {
-        analyser.getByteFrequencyData(dataArray);
-        const bassBins = Math.max(4, Math.floor(bufferLength * 0.12));
-        let sum = 0;
-        for (let i = 0; i < bassBins; i++) sum += dataArray[i] || 0;
-        rawBass = sum / (bassBins * 255);
-      }
-
-      smoothBass += (rawBass - smoothBass) * (rawBass > smoothBass ? 0.35 : 0.08);
-
-      if (discGlowRef.current) {
-        const glowAlpha = (0.12 + smoothBass * 0.36).toFixed(3);
-        const spread = Math.round(14 + smoothBass * 28);
-        discGlowRef.current.style.boxShadow = `0 0 ${spread}px rgba(var(--accent-rgb), ${glowAlpha}), inset 0 0 18px rgba(0, 0, 0, 0.9)`;
-      }
-
-      if (playing && !reducedMotion) {
+      const stillCoasting = Math.abs(velocityRef.current) > 0.25 || Math.abs(armAngleRef.current - (playing ? 18 : -6)) > 0.4;
+      if ((playing || stillCoasting || isDraggingRef.current || isSwapping) && !reducedMotion) {
         animationRef.current = requestAnimationFrame(animate);
       }
     };
 
-    animate();
+    animationRef.current = requestAnimationFrame(animate);
     return () => {
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
-  }, [playing, analyser, reducedMotion]);
+  }, [playing, analyser, playbackRate, duration, audioRef, isSwapping, reducedMotion]);
+
+  const getPointerAngle = (clientX: number, clientY: number) => {
+    const rect = discGlowRef.current?.getBoundingClientRect();
+    if (!rect) return 0;
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    return (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI;
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (variant !== 'sleeve') return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragPointerIdRef.current = e.pointerId;
+    isDraggingRef.current = true;
+    movedDistRef.current = 0;
+    startClientPosRef.current = { x: e.clientX, y: e.clientY };
+    lastPointerAngleRef.current = getPointerAngle(e.clientX, e.clientY);
+
+    const el = audioRef?.current;
+    scrubTimeRef.current = el ? el.currentTime : 0;
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingRef.current || dragPointerIdRef.current !== e.pointerId) return;
+    e.stopPropagation();
+
+    const dist = Math.hypot(e.clientX - startClientPosRef.current.x, e.clientY - startClientPosRef.current.y);
+    movedDistRef.current = Math.max(movedDistRef.current, dist);
+
+    const nextAngle = getPointerAngle(e.clientX, e.clientY);
+    let delta = nextAngle - lastPointerAngleRef.current;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    lastPointerAngleRef.current = nextAngle;
+
+    angleRef.current = (angleRef.current + delta) % 360;
+    if (spinLayerRef.current) {
+      spinLayerRef.current.style.transform = `rotate(${angleRef.current.toFixed(2)}deg)`;
+    }
+
+    if (movedDistRef.current >= 5 && onSeek) {
+      const el = audioRef?.current;
+      const totalDur = (el && isFinite(el.duration) && el.duration > 0) ? el.duration : duration;
+      if (totalDur > 0) {
+        // 360deg rotation scrubs 12 seconds of track cleanly
+        const deltaSecs = (delta / 360) * 12;
+        scrubTimeRef.current = Math.max(0, Math.min(totalDur, scrubTimeRef.current + deltaSecs));
+        const pct = (scrubTimeRef.current / totalDur) * 100;
+        onSeek(pct);
+        setScrubDisplay(formatScrubTime(scrubTimeRef.current));
+
+        if (tonearmRef.current) {
+          const armDeg = 18 + (pct / 100) * 20;
+          armAngleRef.current = armDeg;
+          tonearmRef.current.style.transform = `rotate(${armDeg.toFixed(2)}deg)`;
+        }
+      }
+    }
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingRef.current || dragPointerIdRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const wasTap = movedDistRef.current < 5;
+    isDraggingRef.current = false;
+    dragPointerIdRef.current = null;
+    setScrubDisplay(null);
+
+    if (wasTap) {
+      onTogglePlay?.();
+    }
+  };
+
+  const isInteractive = variant === 'sleeve';
 
   const wrapperClass =
     variant === 'sleeve'
-      ? `absolute top-1/2 -translate-y-1/2 right-0 w-[92%] h-[92%] z-0 pointer-events-none transition-transform duration-700 ease-out ${
-          playing ? 'translate-x-[48%]' : 'translate-x-[22%]'
+      ? `absolute top-1/2 -translate-y-1/2 right-0 w-[92%] h-[92%] z-0 transition-all duration-500 ease-out ${
+          isSwapping
+            ? 'translate-x-[12%] opacity-65 pointer-events-none'
+            : playing
+              ? 'translate-x-[48%] opacity-100'
+              : 'translate-x-[24%] opacity-95'
         }`
-      : 'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 sm:w-80 sm:h-80 pointer-events-none opacity-65';
+      : 'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 sm:w-80 sm:h-80 pointer-events-none opacity-70';
 
   return (
-    <div className={wrapperClass} aria-hidden="true">
-      {/* Bass-reactive outer disc container */}
+    <div
+      className={wrapperClass}
+      aria-hidden={!isInteractive}
+      onTouchStart={isInteractive ? (e) => e.stopPropagation() : undefined}
+    >
+      {/* Interactive Vinyl Platter */}
       <div
         ref={discGlowRef}
-        className="relative w-full h-full rounded-full bg-[#09090b] border border-white/15 overflow-hidden"
+        role={isInteractive ? 'slider' : undefined}
+        aria-label={isInteractive ? 'Interactive vinyl record: tap to play or pause, drag to scrub' : undefined}
+        tabIndex={isInteractive ? 0 : undefined}
+        onKeyDown={
+          isInteractive
+            ? (e) => {
+                if (e.key === ' ' || e.key === 'Enter') {
+                  e.preventDefault();
+                  onTogglePlay?.();
+                }
+              }
+            : undefined
+        }
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUpOrCancel}
+        onPointerCancel={handlePointerUpOrCancel}
+        title={isInteractive ? 'Tap: Play/Pause · Drag: Scrub' : undefined}
+        className={`relative w-full h-full rounded-full bg-[#070709] border border-white/20 overflow-hidden select-none touch-none ${
+          isInteractive ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : 'pointer-events-none'
+        }`}
         style={{
-          boxShadow: '0 0 14px rgba(var(--accent-rgb), 0.12), inset 0 0 18px rgba(0, 0, 0, 0.9)',
+          boxShadow: '0 0 14px rgba(var(--accent-rgb), 0.12), inset 0 0 18px rgba(0, 0, 0, 0.92)',
         }}
       >
         {/* Spinning grooved vinyl surface */}
         <div
-          className="w-full h-full rounded-full animate-spin flex items-center justify-center"
+          ref={spinLayerRef}
+          className="w-full h-full rounded-full flex items-center justify-center will-change-transform"
           style={{
-            animationDuration: '4.5s',
-            animationPlayState: playing && !reducedMotion ? 'running' : 'paused',
             background: `
+              radial-gradient(circle at center,
+                transparent 0%,
+                transparent 18%,
+                rgba(14, 14, 18, 0.98) 18.5%,
+                rgba(24, 24, 30, 0.9) 25%,
+                rgba(8, 8, 10, 0.98) 26%,
+                transparent 26.5%
+              ),
               repeating-radial-gradient(
                 circle at center,
-                rgba(255, 255, 255, 0.03) 0px,
-                rgba(255, 255, 255, 0.03) 1px,
-                rgba(10, 10, 12, 0.96) 2px,
-                rgba(10, 10, 12, 0.96) 4.5px
+                rgba(255, 255, 255, 0.036) 0px,
+                rgba(255, 255, 255, 0.036) 1px,
+                rgba(9, 9, 11, 0.97) 2px,
+                rgba(9, 9, 11, 0.97) 4.2px
               )
             `,
           }}
         >
-          {/* Outer vinyl edge groove ring */}
-          <div className="absolute inset-2 rounded-full border border-white/10 pointer-events-none" />
-          <div className="absolute inset-6 rounded-full border border-white/[0.04] pointer-events-none" />
+          {/* Outer lead-in bevel & track-break groove bands */}
+          <div className="absolute inset-1.5 rounded-full border-2 border-white/10 pointer-events-none" />
+          <div className="absolute inset-[18%] rounded-full border border-white/[0.06] pointer-events-none" />
+          <div className="absolute inset-[27%] rounded-full border border-white/[0.09] pointer-events-none" />
 
-          {/* Center record label with track cover art */}
-          <div className="relative w-[38%] h-[38%] rounded-full overflow-hidden border-2 border-zinc-900 ring-1 ring-white/20 shadow-inner bg-zinc-950 flex items-center justify-center">
+          {/* Dead-wax run-out glossy zone + Center cover sticker */}
+          <div className="relative w-[37%] h-[37%] rounded-full overflow-hidden border-2 border-zinc-900 ring-1 ring-white/25 shadow-inner bg-zinc-950 flex items-center justify-center">
             <img
-              src={coverUrl || '/default-cover.png'}
+              src={displayedCover || '/default-cover.png'}
               alt=""
-              className="w-full h-full object-cover opacity-90"
+              draggable={false}
+              className="w-full h-full object-cover opacity-90 pointer-events-none"
             />
-            {/* Inner ring + center spindle hole */}
-            <div className="absolute inset-0 rounded-full border border-black/40" />
-            <div className="absolute w-3.5 h-3.5 rounded-full bg-[#070709] border border-white/30 shadow-inner" />
+            <div className="absolute inset-0 rounded-full border border-black/45 pointer-events-none" />
+            <div className="absolute w-3.5 h-3.5 rounded-full bg-[#070709] border border-white/35 shadow-inner" />
           </div>
         </div>
 
-        {/* Stationary diagonal light reflection sheen over spinning grooves */}
+        {/* Stationary dual-axis specular light reflection over spinning grooves */}
         <div
-          className="absolute inset-0 rounded-full pointer-events-none mix-blend-screen opacity-25"
+          className="absolute inset-0 rounded-full pointer-events-none mix-blend-screen opacity-30"
           style={{
             background:
-              'conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.22) 22deg, transparent 52deg, transparent 180deg, rgba(255,255,255,0.18) 202deg, transparent 235deg)',
+              'conic-gradient(from 32deg, transparent 0deg, rgba(255,255,255,0.24) 20deg, transparent 50deg, transparent 180deg, rgba(255,255,255,0.2) 200deg, transparent 234deg)',
           }}
         />
       </div>
 
-      {/* Minimalist metallic tonearm pivoting onto vinyl when playing */}
-      {variant === 'sleeve' && (
-        <div
-          className={`hidden sm:block absolute -top-3 -right-3 w-4 h-4 rounded-full bg-zinc-800 border border-white/30 shadow-md transition-transform duration-700 ease-out origin-center ${
-            playing ? 'rotate-[24deg]' : '-rotate-[6deg]'
-          }`}
-        >
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 w-[2px] h-14 md:h-16 bg-gradient-to-b from-zinc-300 via-zinc-400 to-zinc-500 rounded-full origin-top" />
-          <div className="absolute top-[54px] md:top-[62px] left-1/2 -translate-x-1/2 w-2 h-3 bg-[var(--accent)]/85 border border-white/40 rounded-[1px]" />
+      {/* Live scrub timestamp HUD while scratching */}
+      {scrubDisplay && (
+        <div className="absolute top-2 right-2 z-20 px-2 py-0.5 bg-black/85 border border-[var(--accent)] text-[var(--accent)] font-mono text-[10px] font-bold tracking-widest pointer-events-none shadow-[0_0_10px_rgba(var(--accent-rgb),0.4)]">
+          {scrubDisplay}
         </div>
       )}
+
+      {/* Metallic gimbal mount + progress-tracking tonearm (visible on both mobile & desktop) */}
+      <div className="pointer-events-none absolute -top-2.5 -right-2.5 w-5 h-5 rounded-full bg-zinc-900 border border-white/35 shadow-[0_2px_10px_rgba(0,0,0,0.85)] flex items-center justify-center z-20">
+        <div className="w-2 h-2 rounded-full bg-zinc-400 border border-black/60" />
+        <div
+          ref={tonearmRef}
+          className="absolute inset-0 origin-center will-change-transform"
+          style={{ transform: 'rotate(-6deg)' }}
+        >
+          {/* Tonearm wand */}
+          <div
+            className={`absolute top-1/2 left-1/2 -translate-x-1/2 w-[2.5px] bg-gradient-to-b from-zinc-200 via-zinc-400 to-zinc-500 rounded-full origin-top shadow-[0_0_6px_rgba(0,0,0,0.8)] ${
+              variant === 'zen' ? 'h-24 sm:h-28' : 'h-14 sm:h-16 md:h-20'
+            }`}
+          />
+          {/* Cartridge headshell + glowing stylus */}
+          <div
+            className={`absolute left-1/2 -translate-x-1/2 w-2.5 h-3.5 bg-zinc-900 border border-[var(--accent)]/90 rounded-[1px] flex items-end justify-center pb-0.5 ${
+              variant === 'zen' ? 'top-[92px] sm:top-[108px]' : 'top-[52px] sm:top-[60px] md:top-[76px]'
+            }`}
+          >
+            <div className="w-1 h-1 rounded-full bg-[var(--accent)] shadow-[0_0_6px_var(--accent)]" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

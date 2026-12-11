@@ -554,3 +554,42 @@ button, a, [role="button"] {
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(var(--accent-rgb), 0.22);
 }
+
+/* Glitch cover transition on track switch */
+@keyframes cyberCoverGlitch {
+  0% {
+    transform: translate(0, 0) scale(0.98);
+    filter: hue-rotate(0deg) contrast(1);
+    clip-path: inset(0 0 0 0);
+  }
+  20% {
+    transform: translate(-3px, 1px) scale(1.01);
+    filter: drop-shadow(-3px 0 #ff0080) drop-shadow(3px 0 #00ffff) contrast(1.25);
+    clip-path: inset(8% 0 18% 0);
+  }
+  45% {
+    transform: translate(4px, -1px) skewX(-2deg);
+    filter: drop-shadow(3px 0 #ff0080) drop-shadow(-3px 0 #00ffff) saturate(1.4);
+    clip-path: inset(32% 0 12% 0);
+  }
+  70% {
+    transform: translate(-2px, 0) skewX(1deg);
+    filter: drop-shadow(-2px 0 #00ffff) contrast(1.15);
+    clip-path: inset(4% 0 6% 0);
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+    filter: none;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.cyber-glitch-active {
+  animation: cyberCoverGlitch 280ms steps(2, end) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cyber-glitch-active {
+    animation: none !important;
+  }
+}

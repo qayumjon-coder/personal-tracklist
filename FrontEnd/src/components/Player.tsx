@@ -1,8 +1,9 @@
 import type { Song } from "../types/Song";
 import SEO from "./SEO";
 
-import { useSettings } from "../contexts/SettingsContext";
-import { Heart, Mic2, X, Upload, Search, Send, AlertTriangle, ListMusic, Share2, Moon, Clock, QrCode } from "lucide-react";
+import { useSettings, THEME_COLORS } from "../contexts/SettingsContext";
+import { Heart, Mic2, X, Upload, Search, Send, AlertTriangle, ListMusic, Share2, Moon, Clock, QrCode, ImageDown } from "lucide-react";
+import { exportCyberStoryCard } from "../utils/cyberCardExport";
 import { Link, useLocation } from "react-router-dom";
 import { getTrendingSongs, getAllSongs } from "../services/musicApi";
 import { toast } from "sonner";
@@ -55,7 +56,7 @@ interface PlayerProps {
 
 export function Player({ songs, loading, error, player, onOpenSettings, onAddToPlaylist, onRemoveFromPlaylist, onBulkRemove, onReorderPlaylist, loadingMore, hasMore, onLoadMore, localFilesInfo, recentlyPlayed = [], onClearRecentlyPlayed }: PlayerProps) {
   const { playClick, playHover, playStartup } = useSoundEffects();
-  const { visualizerMode, zenMode, setZenMode, t } = useSettings();
+  const { visualizerMode, zenMode, setZenMode, theme, t } = useSettings();
   const location = useLocation();
   // Removed beatScale from state to avoid 60fps re-renders of the entire Player component
   const coverImgRef = useRef<HTMLImageElement>(null);
@@ -214,17 +215,56 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
 
   const coverDragDistance = (touchStartX !== null && touchCurrentX !== null) ? touchCurrentX - touchStartX : 0;
 
-  // Track change animation state
+  // Track change animation state (Glitch cover + Scramble title decode)
   const [coverFading, setCoverFading] = useState(false);
+  const [coverGlitching, setCoverGlitching] = useState(false);
+  const [scrambledTitle, setScrambledTitle] = useState<string | null>(null);
   const prevIndexRef = useRef(safeIndex);
+  const currentTitle = songs[safeIndex]?.title || 'UNKNOWN';
+
   useEffect(() => {
     if (prevIndexRef.current !== safeIndex) {
-      setCoverFading(true);
-      const timer = setTimeout(() => setCoverFading(false), 50);
       prevIndexRef.current = safeIndex;
-      return () => clearTimeout(timer);
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reducedMotion) return;
+
+      const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*+=';
+      let step = 0;
+      const totalSteps = 10;
+
+      const startTimer = window.setTimeout(() => {
+        setCoverFading(true);
+        setCoverGlitching(true);
+      }, 0);
+      const fadeEndTimer = window.setTimeout(() => setCoverFading(false), 60);
+      const glitchEndTimer = window.setTimeout(() => setCoverGlitching(false), 300);
+
+      const scrambleInterval = window.setInterval(() => {
+        step++;
+        if (step >= totalSteps) {
+          setScrambledTitle(null);
+          window.clearInterval(scrambleInterval);
+          return;
+        }
+        const revealCount = Math.floor((step / totalSteps) * currentTitle.length);
+        const decoded = currentTitle
+          .split('')
+          .map((ch, idx) => {
+            if (ch === ' ' || idx < revealCount) return ch;
+            return glyphs[Math.floor(Math.random() * glyphs.length)];
+          })
+          .join('');
+        setScrambledTitle(decoded);
+      }, 32);
+
+      return () => {
+        window.clearTimeout(startTimer);
+        window.clearTimeout(fadeEndTimer);
+        window.clearTimeout(glitchEndTimer);
+        window.clearInterval(scrambleInterval);
+      };
     }
-  }, [safeIndex]);
+  }, [safeIndex, currentTitle]);
   
   // Drawer Gestures
   const [drawerTouchStartY, setDrawerTouchStartY] = useState<number | null>(null);
@@ -463,6 +503,25 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
       toast.success(t('copied_link'));
     } catch {
       toast.error(t('copy_failed'));
+    }
+  };
+
+  const [isExportingCard, setIsExportingCard] = useState(false);
+
+  const handleExportCyberCard = async () => {
+    if (!current || isExportingCard) return;
+    playClick();
+    setIsExportingCard(true);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('track', current.id.toString());
+      const accentHex = (THEME_COLORS[theme] || THEME_COLORS.aqua).primary;
+      await exportCyberStoryCard(current, url.toString(), accentHex);
+      toast.success(t('card_exported'));
+    } catch {
+      toast.error(t('card_failed'));
+    } finally {
+      setIsExportingCard(false);
     }
   };
 
@@ -705,7 +764,15 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
           </div>
           
           <div className="absolute inset-0 opacity-90 pointer-events-none">
-             <Visualizer playing={player.playing} analyser={player.analyser} coverUrl={current?.coverUrl} />
+             <Visualizer
+               playing={player.playing}
+               analyser={player.analyser}
+               coverUrl={current?.coverUrl}
+               trackKey={current?.id}
+               audioRef={player.audioRef}
+               duration={player.duration}
+               playbackRate={player.playbackRate}
+             />
           </div>
 
           <div className="absolute bottom-12 z-[110] text-[var(--text-secondary)] opacity-40 text-xs font-mono uppercase tracking-[0.4em]">
@@ -828,6 +895,16 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                           playing={player.playing}
                           analyser={player.analyser}
                           coverUrl={current?.coverUrl}
+                          trackKey={current?.id}
+                          audioRef={player.audioRef}
+                          duration={player.duration}
+                          playbackRate={player.playbackRate}
+                          onSeek={player.seek}
+                          onTogglePlay={() => {
+                            playClick();
+                            if (player.playing) player.pause();
+                            else player.play();
+                          }}
                           variant="sleeve"
                         />
                       )}
@@ -845,7 +922,9 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                           ref={coverImgRef}
                           src={current?.coverUrl || '/default-cover.png'}
                           alt={current?.title || 'Unknown Track'}
-                          className={`w-full h-full object-cover transition-all duration-500 ease-out ${coverFading ? 'opacity-0 scale-95' : 'opacity-100 scale-100'}`}
+                          className={`w-full h-full object-cover transition-all duration-500 ease-out ${
+                            coverFading ? 'opacity-0 scale-95' : 'opacity-100 scale-100'
+                          } ${coverGlitching ? 'cyber-glitch-active' : ''}`}
                         />
                         {/* Sleep Timer Badge */}
                         {player.sleepTimer !== null && (
@@ -903,7 +982,7 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                             textShadow: '0 0 12px var(--accent-glow), 0 2px 4px rgba(0,0,0,0.95), 0 0 16px rgba(0,0,0,0.85)'
                           }}
                         >
-                          {current?.title || 'UNKNOWN'}
+                          {scrambledTitle ?? (current?.title || 'UNKNOWN')}
                         </h2>
                         <p
                           className="text-[10px] md:text-xs text-white/90 font-bold tracking-[0.25em] md:tracking-[0.3em] uppercase mt-0.5 md:mt-1 truncate w-full"
@@ -1039,11 +1118,21 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                               <span>Telegram</span>
                             </button>
                             <button
+                              type="button"
                               onClick={() => { playClick(); setIsQrModalOpen(true); setIsShareMenuOpen(false); }}
                               className="flex items-center gap-3 px-3 py-2.5 hover:bg-[var(--text-secondary)]/10 text-[10px] font-mono font-bold tracking-widest uppercase text-[var(--text-secondary)] hover:text-white transition-colors w-full text-left"
                             >
                               <QrCode size={14} className="text-[var(--accent)]" /> 
                               <span>QR Code</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isExportingCard}
+                              onClick={() => { void handleExportCyberCard(); setIsShareMenuOpen(false); }}
+                              className="flex items-center gap-3 px-3 py-2.5 hover:bg-[var(--text-secondary)]/10 text-[10px] font-mono font-bold tracking-widest uppercase text-[var(--text-secondary)] hover:text-white transition-colors w-full text-left disabled:opacity-50"
+                            >
+                              <ImageDown size={14} className="text-[var(--accent)]" />
+                              <span>{isExportingCard ? t('card_exporting') : t('export_card')}</span>
                             </button>
                           </div>
                         )}
@@ -1386,12 +1475,23 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
               Scan with phone camera to open track
             </p>
 
-            <button
-              onClick={() => { copyShareLink(); setIsQrModalOpen(false); }}
-              className="w-full py-2.5 bg-[var(--accent)] text-black font-bold text-xs uppercase tracking-widest hover:opacity-90 transition-all flex items-center justify-center gap-2"
-            >
-              <Share2 size={14} /> Copy Link
-            </button>
+            <div className="flex flex-col gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => { copyShareLink(); setIsQrModalOpen(false); }}
+                className="w-full py-2.5 bg-[var(--accent)] text-black font-bold text-xs uppercase tracking-widest hover:opacity-90 transition-all flex items-center justify-center gap-2"
+              >
+                <Share2 size={14} /> {t('copy_link')}
+              </button>
+              <button
+                type="button"
+                disabled={isExportingCard}
+                onClick={() => { void handleExportCyberCard(); }}
+                className="w-full py-2.5 border border-[var(--accent)] text-[var(--accent)] hover:bg-[var(--accent)]/15 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                <ImageDown size={14} /> {isExportingCard ? t('card_exporting') : t('export_card')}
+              </button>
+            </div>
           </div>
         </div>
       )}

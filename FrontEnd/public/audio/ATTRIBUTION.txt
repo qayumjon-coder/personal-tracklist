@@ -1,0 +1,3 @@
+void-ir.wav is derived from Plate_stereo0.wav (converted to 16-bit 48kHz stereo PCM) from:
+zamaudio/impulses (https://github.com/zamaudio/impulses)
+Licence: CC-BY-SA (C) 2016 Damo
