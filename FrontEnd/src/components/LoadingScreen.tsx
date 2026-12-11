@@ -5,6 +5,16 @@ interface LoadingScreenProps {
   onSkip?: () => void;
 }
 
+const BOOT_LOGS = [
+  "INITIALIZING_SYSTEM_CORE...",
+  "CONNECTING_TO_DATABASE...",
+  "LOADING_AUDIO_ENGINE...",
+  "BYPASSING_FIREWALLS...",
+  "ESTABLISHING_ENCRYPTED_LINK...",
+  "AUTHENTICATING_USER...",
+  "SYSTEM_READY.",
+] as const;
+
 export function LoadingScreen({ onSkip }: LoadingScreenProps) {
   const [progress, setProgress] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
@@ -19,42 +29,30 @@ export function LoadingScreen({ onSkip }: LoadingScreenProps) {
   const interactedRef = useRef(false);
   const bootFinishedRef = useRef(false);
   
-  const bootLogs = [
-    "INITIALIZING_SYSTEM_CORE...",
-    "CONNECTING_TO_DATABASE...",
-    "LOADING_AUDIO_ENGINE...",
-    "BYPASSING_FIREWALLS...",
-    "ESTABLISHING_ENCRYPTED_LINK...",
-    "AUTHENTICATING_USER...",
-    "SYSTEM_READY."
-  ];
-
   useEffect(() => {
     let currentLog = 0;
     const interval = setInterval(() => {
-      if (currentLog < bootLogs.length) {
-        setLogs(prev => [...prev.slice(-3), `> ${bootLogs[currentLog]}`]);
-        setProgress(Math.min(100, Math.round(((currentLog + 1) / bootLogs.length) * 100)));
-        
-        if (interactedRef.current && currentLog < bootLogs.length - 1) {
-           playScanRef.current();
-        } else if (interactedRef.current && currentLog === bootLogs.length - 1) {
-           playStartupRef.current();
+      if (currentLog < BOOT_LOGS.length) {
+        const stepIndex = currentLog;
+        const entry = `> ${BOOT_LOGS[stepIndex]}`;
+        setLogs(prev => [...prev.slice(-3), entry]);
+        setProgress(Math.min(100, Math.round(((stepIndex + 1) / BOOT_LOGS.length) * 100)));
+
+        if (interactedRef.current && stepIndex < BOOT_LOGS.length - 1) {
+          playScanRef.current();
+        } else if (interactedRef.current && stepIndex === BOOT_LOGS.length - 1) {
+          playStartupRef.current();
         }
 
         currentLog++;
       } else {
         setProgress(100);
         bootFinishedRef.current = true;
-        if (interactedRef.current) {
-          playStartupRef.current();
-        }
         clearInterval(interval);
       }
     }, 200);
 
     return () => clearInterval(interval);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleInteraction = () => {
