@@ -7,6 +7,7 @@ import {
   Ban,
   BarChart3,
   Check,
+  CircleDot,
   Disc3,
   Hexagon,
   Maximize2,
@@ -29,7 +30,6 @@ interface SettingsProps {
 type Theme = "aqua" | "green" | "amber" | "pink" | "red" | "neon" | "toxic" | "sunset" | "matrix";
 
 const VISUALIZER_OPTIONS = [
-  { id: "off", Icon: Ban },
   { id: "bars", Icon: BarChart3 },
   { id: "wave", Icon: Activity },
   { id: "multiwave", Icon: Waves },
@@ -39,6 +39,8 @@ const VISUALIZER_OPTIONS = [
   { id: "stars", Icon: Star },
   { id: "hex", Icon: Hexagon },
   { id: "vinyl", Icon: Disc3 },
+  { id: "halo", Icon: CircleDot },
+  { id: "off", Icon: Ban },
 ] as const;
 
 interface CyberToggleProps {
@@ -498,7 +500,7 @@ export function Settings({ isOpen, onClose }: SettingsProps) {
                           }}
                           onMouseEnter={playHover}
                           className={`flex items-center justify-center gap-1.5 px-1.5 py-2 text-[9px] font-bold tracking-tight uppercase transition-colors ${
-                            id === "off" ? "col-span-2 sm:col-span-3 " : ""
+                            id === "off" ? "col-span-2 sm:col-span-2 " : ""
                           }${
                             active
                               ? "bg-[var(--text-primary)] text-black"

@@ -14,7 +14,7 @@ import { PlayerCommandPalette } from "./PlayerCommandPalette";
 import { TrackProgress } from "./TrackProgress";
 import { PlaybackControls } from "./PlaybackControls";
 import { VolumeControl } from "./VolumeControl";
-import { Visualizer, FadeVisualizer, useBeatScale, AmbientBackground, ConcentricWavesVisualizer, VinylDiscVisualizer } from "./Visualizer";
+import { Visualizer, FadeVisualizer, useBeatScale, AmbientBackground, ConcentricWavesVisualizer, VinylDiscVisualizer, RadialHaloVisualizer } from "./Visualizer";
 import { LyricsView } from "./LyricsView";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useScrollLock } from "../hooks/useScrollLock";
@@ -888,8 +888,17 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                       </div>
                     )}
 
-                    {/* Album art sleeve + optional emerging Vinyl LP disc */}
+                    {/* Album art sleeve + optional emerging Vinyl LP disc or Radial Halo */}
                     <div className={`relative shrink-0 transition-transform duration-700 ease-out ${visualizerMode === 'vinyl' ? '-translate-x-7 sm:-translate-x-10' : ''}`}>
+                      {visualizerMode === 'halo' && (
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[240%] h-[240%] pointer-events-none z-0">
+                          <RadialHaloVisualizer
+                            playing={player.playing}
+                            analyser={player.analyser}
+                            variant="cover"
+                          />
+                        </div>
+                      )}
                       {visualizerMode === 'vinyl' && (
                         <VinylDiscVisualizer
                           playing={player.playing}

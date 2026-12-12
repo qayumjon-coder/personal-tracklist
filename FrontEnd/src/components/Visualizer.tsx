@@ -60,7 +60,7 @@ export function Visualizer({
     // Cleanup previous animation
     if (animationRef.current) cancelAnimationFrame(animationRef.current);
 
-    if (visualizerMode === 'off' || visualizerMode === 'fade' || visualizerMode === 'scale') {
+    if (visualizerMode === 'off' || visualizerMode === 'fade' || visualizerMode === 'scale' || visualizerMode === 'halo') {
       return;
     }
 
@@ -886,6 +886,17 @@ export function Visualizer({
     ) : null;
   }
 
+  if (visualizerMode === 'halo') {
+    return position === 'center' ? (
+      <RadialHaloVisualizer
+        playing={playing}
+        analyser={analyser}
+        coverUrl={coverUrl}
+        variant="zen"
+      />
+    ) : null;
+  }
+
   if (visualizerMode === 'wave' || visualizerMode === 'multiwave' || visualizerMode === 'aurora' || visualizerMode === 'stars' || visualizerMode === 'hex') {
     return (
       <canvas 
@@ -1666,4 +1677,270 @@ export function VinylDiscVisualizer({
       </div>
     </div>
   );
+}
+
+/**
+ * Symmetric Radial Spectrum Halo that orbits cleanly around the square album
+ * cover (variant="cover") or frames a circular showcase artwork in Zen Mode.
+ */
+export function RadialHaloVisualizer({
+  playing,
+  analyser,
+  coverUrl,
+  variant = 'cover',
+}: VisualizerProps & { variant?: 'cover' | 'zen' }) {
+  const { theme } = useSettings();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const animationRef = useRef<number | null>(null);
+  const coverImgRef = useRef<HTMLImageElement | null>(null);
+  const smoothBarsRef = useRef<Float32Array>(new Float32Array(200));
+  const peakCapsRef = useRef<Float32Array>(new Float32Array(200));
+  const bassEnergyRef = useRef(0);
+  const rotationRef = useRef(0);
+
+  // Preload cover image for circular showcase in Zen Mode
+  useEffect(() => {
+    if (variant !== 'zen' || !coverUrl) {
+      coverImgRef.current = null;
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = coverUrl;
+    img.onload = () => { coverImgRef.current = img; };
+    return () => { img.onload = null; };
+  }, [variant, coverUrl]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const NUM_RAYS = 200;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const bufferLength = analyser ? analyser.frequencyBinCount : 0;
+    const freqData = new Uint8Array(bufferLength);
+    const palette = THEME_COLORS[theme] || THEME_COLORS.aqua;
+    const primaryRgb = hexToRgb(palette.primary);
+    const secondaryRgb = hexToRgb(palette.secondary);
+
+    let lastTime = performance.now();
+
+    const drawFrame = (now: number) => {
+      if (document.hidden) {
+        if (playing) animationRef.current = requestAnimationFrame(drawFrame);
+        return;
+      }
+
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (width === 0 || height === 0) {
+        if (playing) animationRef.current = requestAnimationFrame(drawFrame);
+        return;
+      }
+
+      const targetW = Math.round(width * dpr);
+      const targetH = Math.round(height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const cx = width / 2;
+      const cy = height / 2;
+      const minHalf = Math.min(width, height) / 2;
+
+      // Sample bass & smoothed symmetric logarithmic bins
+      let targetBass = 0;
+      const bars = smoothBarsRef.current;
+      const peaks = peakCapsRef.current;
+
+      if (playing && analyser && bufferLength > 0) {
+        analyser.getByteFrequencyData(freqData);
+        let bassSum = 0;
+        const bassBins = Math.min(6, bufferLength);
+        for (let b = 0; b < bassBins; b++) bassSum += freqData[b];
+        targetBass = bassSum / (bassBins * 255);
+
+        const maxBin = Math.max(12, Math.floor(bufferLength * 0.36));
+        for (let i = 0; i < NUM_RAYS; i++) {
+          // Non-uniform 4-lobe spectrum distribution + harmonic mix across all 360°
+          const lobe = Math.abs(Math.sin((i / NUM_RAYS) * Math.PI * 2 + 0.35));
+          const macroBin = 1 + Math.floor(Math.pow(lobe, 1.45) * (maxBin - 2));
+          const scatterBin = 1 + ((i * 7) % Math.max(2, maxBin - 2));
+          const rawVal = freqData[macroBin] * 0.72 + freqData[scatterBin] * 0.28;
+
+          // Keep full pre-clamp height feel with subtle per-spoke organic variation
+          const spokeVariation = 0.72 + 0.36 * Math.abs(Math.sin(i * 0.73 + Math.cos(i * 0.31) * 1.9));
+          const driven = (rawVal / 255) * (0.8 + lobe * 0.9) * spokeVariation;
+
+          // Soft-knee saturation + mild dynamic expansion for snappy beat swing
+          const targetVal = Math.pow(Math.tanh(driven * 0.86), 1.22);
+
+          const prev = bars[i];
+          const rate = targetVal > prev ? 0.68 : 0.32;
+          const next = prev + (targetVal - prev) * rate;
+          bars[i] = next;
+          peaks[i] = next >= peaks[i] ? next : Math.max(next, peaks[i] - dt * 0.45);
+        }
+      } else {
+        for (let i = 0; i < NUM_RAYS; i++) {
+          bars[i] *= 0.88;
+          peaks[i] = Math.max(bars[i], peaks[i] - dt * 0.4);
+        }
+      }
+
+      bassEnergyRef.current += (targetBass - bassEnergyRef.current) * (targetBass > bassEnergyRef.current ? 0.5 : 0.24);
+      const bass = bassEnergyRef.current;
+
+      if (playing && !reducedMotion) {
+        rotationRef.current += dt * (0.06 + bass * 0.08);
+      }
+
+      // Cover canvas is 2.4x the square sleeve => cover corner sits at minHalf * 0.589.
+      // Base ring hugs just outside all 4 corners at minHalf * 0.61.
+      const baseRadius = variant === 'zen'
+        ? minHalf * 0.42 + bass * minHalf * 0.04
+        : minHalf * 0.61 + bass * minHalf * 0.025;
+      const maxBarLen = variant === 'zen' ? minHalf * 0.3 : minHalf * 0.27;
+
+      // 1. Soft atmospheric halo glow around ring perimeter
+      const glowInner = Math.max(4, baseRadius * 0.84);
+      const glowOuter = baseRadius + maxBarLen * 0.85;
+      const haloGrad = ctx.createRadialGradient(cx, cy, glowInner, cx, cy, glowOuter);
+      haloGrad.addColorStop(0, `rgba(${primaryRgb}, 0)`);
+      haloGrad.addColorStop(0.32, `rgba(${primaryRgb}, ${0.06 + bass * 0.18})`);
+      haloGrad.addColorStop(0.65, `rgba(${secondaryRgb}, ${0.04 + bass * 0.1})`);
+      haloGrad.addColorStop(1, `rgba(${primaryRgb}, 0)`);
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, glowOuter, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Zen Mode: circular artwork medallion centered inside halo
+      if (variant === 'zen') {
+        const artRadius = Math.max(24, baseRadius - 14);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, artRadius, 0, Math.PI * 2);
+        ctx.clip();
+        if (coverImgRef.current) {
+          const img = coverImgRef.current;
+          const imgRatio = img.width / Math.max(1, img.height);
+          const drawSize = artRadius * 2;
+          const dw = imgRatio > 1 ? drawSize * imgRatio : drawSize;
+          const dh = imgRatio > 1 ? drawSize : drawSize / imgRatio;
+          ctx.globalAlpha = 0.88;
+          ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+        } else {
+          ctx.fillStyle = `rgba(${primaryRgb}, 0.08)`;
+          ctx.fillRect(cx - artRadius, cy - artRadius, artRadius * 2, artRadius * 2);
+        }
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, artRadius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${primaryRgb}, ${0.4 + bass * 0.45})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      // 2. Crisp baseline ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${primaryRgb}, ${playing ? 0.55 + bass * 0.35 : 0.28})`;
+      ctx.lineWidth = variant === 'zen' ? 1.25 : 1.0;
+      ctx.stroke();
+
+      // Secondary subtle outer guide ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseRadius + 4 + bass * 3, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${secondaryRgb}, ${playing ? 0.18 + bass * 0.2 : 0.1})`;
+      ctx.lineWidth = 0.65;
+      ctx.stroke();
+
+      // 3. Radial spokes fading outward from accent to transparent
+      const step = (Math.PI * 2) / NUM_RAYS;
+      const spokeWidth = Math.max(0.8, Math.min(1.3, baseRadius * 0.0082));
+
+      ctx.lineCap = 'round';
+      for (let i = 0; i < NUM_RAYS; i++) {
+        const angle = i * step + rotationRef.current - Math.PI / 2;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const energy = bars[i];
+        const barLen = Math.max(playing ? 3 : 2, energy * maxBarLen);
+
+        const rInner = baseRadius + 2.5;
+        const rOuter = rInner + barLen;
+        const x0 = cx + cos * rInner;
+        const y0 = cy + sin * rInner;
+        const x1 = cx + cos * rOuter;
+        const y1 = cy + sin * rOuter;
+
+        // Subtle inward shimmer tick in Zen Mode (accent -> transparent inward)
+        if (variant === 'zen' && energy > 0.08) {
+          const rInStart = baseRadius - 2.5;
+          const rInEnd = Math.max(10, rInStart - energy * 10);
+          const ix0 = cx + cos * rInStart;
+          const iy0 = cy + sin * rInStart;
+          const ix1 = cx + cos * rInEnd;
+          const iy1 = cy + sin * rInEnd;
+          const inGrad = ctx.createLinearGradient(ix0, iy0, ix1, iy1);
+          inGrad.addColorStop(0, `rgba(${primaryRgb}, ${0.28 + energy * 0.4})`);
+          inGrad.addColorStop(1, `rgba(${primaryRgb}, 0)`);
+          ctx.beginPath();
+          ctx.moveTo(ix0, iy0);
+          ctx.lineTo(ix1, iy1);
+          ctx.strokeStyle = inGrad;
+          ctx.lineWidth = spokeWidth * 0.75;
+          ctx.stroke();
+        }
+
+        // Main radial spectrum spoke: accent at inner ring -> smooth transparent outward tip
+        const alpha = playing ? Math.min(0.98, 0.35 + energy * 0.65) : 0.25;
+        const spokeGrad = ctx.createLinearGradient(x0, y0, x1, y1);
+        spokeGrad.addColorStop(0, `rgba(${primaryRgb}, ${alpha})`);
+        spokeGrad.addColorStop(0.55, `rgba(${primaryRgb}, ${alpha * 0.6})`);
+        spokeGrad.addColorStop(1, `rgba(${primaryRgb}, 0)`);
+
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.strokeStyle = spokeGrad;
+        ctx.lineWidth = spokeWidth;
+        ctx.stroke();
+
+        // Subtle peak ember beyond the gradient fade on strong hits
+        const peakVal = peaks[i];
+        if (peakVal > 0.28) {
+          const rPeak = rInner + peakVal * maxBarLen + 3;
+          ctx.beginPath();
+          ctx.arc(cx + cos * rPeak, cy + sin * rPeak, spokeWidth * 0.5, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${primaryRgb}, ${Math.min(0.45, peakVal * 0.5)})`;
+          ctx.fill();
+        }
+      }
+
+      if (playing) {
+        animationRef.current = requestAnimationFrame(drawFrame);
+      }
+    };
+
+    animationRef.current = requestAnimationFrame(drawFrame);
+
+    return () => {
+      if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    };
+  }, [playing, analyser, theme, variant]);
+
+  return <canvas ref={canvasRef} className="w-full h-full pointer-events-none" aria-hidden="true" />;
 }

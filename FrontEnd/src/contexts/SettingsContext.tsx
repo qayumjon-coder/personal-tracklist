@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 type Theme = "aqua" | "green" | "amber" | "pink" | "red" | "neon" | "toxic" | "sunset" | "matrix";
 type Language = "en" | "uz";
-type VisualizerMode = "bars" | "wave" | "multiwave" | "fade" | "scale" | "aurora" | "stars" | "hex" | "vinyl" | "off";
+type VisualizerMode = "bars" | "wave" | "multiwave" | "fade" | "scale" | "aurora" | "stars" | "hex" | "vinyl" | "halo" | "off";
 
 interface SettingsContextType {
   theme: Theme;
@@ -85,6 +85,7 @@ const translations: Record<Language, Record<string, string>> = {
     wave: "WAVE",
     stars: "STARS",
     vinyl: "VINYL",
+    halo: "HALO",
     off: "OFF",
     matrix_bg: "MATRIX_RAIN",
     // Setting item names
@@ -118,6 +119,7 @@ const translations: Record<Language, Record<string, string>> = {
     vis_desc_stars: "3D starfield warp speed accelerated by bass.",
     vis_desc_hex: "Hexagonal honeycomb grid lit by radial frequencies.",
     vis_desc_vinyl: "Spinning vinyl LP emerging from sleeve with tonearm.",
+    vis_desc_halo: "Symmetric radial spectrum halo glowing around cover art.",
     // Hotkey labels
     hk_play_pause: "Play / Pause",
     hk_prev_next: "Prev / Next",
@@ -229,6 +231,7 @@ const translations: Record<Language, Record<string, string>> = {
     wave: "TO'LQIN",
     stars: "YULDUZLAR",
     vinyl: "PLASTINKA",
+    halo: "HALO",
     off: "O'CHIK",
     matrix_bg: "MATRITSA YOMG'IRI",
     // Setting item names
@@ -262,6 +265,7 @@ const translations: Record<Language, Record<string, string>> = {
     vis_desc_stars: "Bass bilan tezlashuvchi 3D yulduzlar parvozi.",
     vis_desc_hex: "Chastotalarga qarab yorishuvchi olti burchakli to'r.",
     vis_desc_vinyl: "Jilddan chiqib aylanadigan vinil plastinka va igna.",
+    vis_desc_halo: "Muqova atrofida musiqa chastotasiga mos nurli halqa.",
     // Hotkey labels
     hk_play_pause: "Ijro / Pauza",
     hk_prev_next: "Oldingi / Keyingi",
