@@ -399,10 +399,16 @@ export function Settings({ isOpen, onClose }: SettingsProps) {
                   <div
                     role="radiogroup"
                     aria-label={t("progress_style")}
-                    className="grid grid-cols-2 border border-white/15 divide-x divide-white/15"
+                    className="grid grid-cols-3 border border-white/15 divide-x divide-white/15"
                   >
-                    {(["standard", "waveform"] as const).map((styleMode) => {
+                    {(["standard", "waveform", "halo"] as const).map((styleMode) => {
                       const active = progressBarMode === styleMode;
+                      const labelKey =
+                        styleMode === "standard"
+                          ? "progress_standard"
+                          : styleMode === "waveform"
+                          ? "progress_waveform"
+                          : "progress_halo";
                       return (
                         <button
                           key={styleMode}
@@ -414,13 +420,13 @@ export function Settings({ isOpen, onClose }: SettingsProps) {
                             setProgressBarMode(styleMode);
                           }}
                           onMouseEnter={playHover}
-                          className={`py-2 px-2 text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                          className={`py-2 px-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${
                             active
                               ? "bg-[var(--text-primary)] text-black"
                               : "text-white/70 hover:text-white hover:bg-white/5"
                           }`}
                         >
-                          {styleMode === "standard" ? t("progress_standard") : t("progress_waveform")}
+                          {t(labelKey)}
                         </button>
                       );
                     })}

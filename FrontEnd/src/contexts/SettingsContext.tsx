@@ -26,8 +26,8 @@ interface SettingsContextType {
   setZenMode: (enabled: boolean) => void;
   crossfade: number;
   setCrossfade: (seconds: number) => void;
-  progressBarMode: "standard" | "waveform";
-  setProgressBarMode: (mode: "standard" | "waveform") => void;
+  progressBarMode: "standard" | "waveform" | "halo";
+  setProgressBarMode: (mode: "standard" | "waveform" | "halo") => void;
 
   // Helpers
   t: (key: string) => string;
@@ -107,6 +107,7 @@ const translations: Record<Language, Record<string, string>> = {
     progress_style_sub: "Track progress bar appearance",
     progress_standard: "STANDARD",
     progress_waveform: "WAVEFORM",
+    progress_halo: "HALO",
     access_admin: "Access Admin Portal",
     // Visualizer mode descriptions
     vis_desc_off: "No audio visualizer — clean dark HUD background.",
@@ -253,6 +254,7 @@ const translations: Record<Language, Record<string, string>> = {
     progress_style_sub: "Qo'shiq progress bar ko'rinishi",
     progress_standard: "ODDIY",
     progress_waveform: "WAVEFORM",
+    progress_halo: "HALO",
     access_admin: "Admin Paneliga Kirish",
     // Visualizer mode descriptions
     vis_desc_off: "Vizualizatorsiz — toza qora HUD foni.",
@@ -369,8 +371,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const parsed = saved ? parseInt(saved, 10) : 2;
     return Number.isNaN(parsed) ? 2 : parsed;
   });
-  const [progressBarMode, setProgressBarMode] = useState<"standard" | "waveform">(() => {
-    return (localStorage.getItem("progressBarMode") as "standard" | "waveform") || "standard";
+  const [progressBarMode, setProgressBarMode] = useState<"standard" | "waveform" | "halo">(() => {
+    const saved = localStorage.getItem("progressBarMode");
+    return saved === "waveform" || saved === "halo" ? saved : "standard";
   });
 
   useEffect(() => {

@@ -1153,6 +1153,8 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                     audioRef={player.audioRef}
                     duration={player.duration}
                     onSeek={player.seek}
+                    playing={player.playing}
+                    analyser={player.analyser}
                   />
 
                   {/* Main Controls - Prioritized visibility */}
