@@ -24,12 +24,6 @@ export function AdminLogin() {
         navigate('/admin');
       } else {
         setError(res.message);
-        // Cyberpunk shake effect
-        const box = document.getElementById('login-box');
-        if (box) {
-          box.classList.add('animate-[shake_0.5s_ease-in-out]');
-          setTimeout(() => box.classList.remove('animate-[shake_0.5s_ease-in-out]'), 500);
-        }
       }
     } catch (err: any) {
       console.error('Login error:', err);
@@ -45,8 +39,6 @@ export function AdminLogin() {
         <title>Admin Login | Fronto</title>
         <meta name="robots" content="noindex, nofollow" />
       </Helmet>
-      <div className="retro-grid" />
-      <div className="scanline" />
       
       <div className="relative z-10 w-full max-w-md">
         <div id="login-box" className="bg-black/40 border border-[var(--text-secondary)] p-8 backdrop-blur-sm shadow-[0_0_40px_rgba(var(--accent-rgb),0.1)]">
@@ -67,12 +59,13 @@ export function AdminLogin() {
           <form onSubmit={handleSubmit} className="space-y-5">
             {/* Email */}
             <div>
-              <label className="block text-sm text-[var(--text-secondary)] mb-2 uppercase tracking-widest font-mono">
+              <label htmlFor="admin-email" className="block text-sm text-[var(--text-secondary)] mb-2 uppercase tracking-widest font-mono">
                 Email
               </label>
               <div className="relative">
                 <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] pointer-events-none" />
                 <input
+                  id="admin-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -87,10 +80,11 @@ export function AdminLogin() {
 
             {/* Password */}
             <div>
-              <label className="block text-sm text-[var(--text-secondary)] mb-2 uppercase tracking-widest font-mono">
+              <label htmlFor="admin-password" className="block text-sm text-[var(--text-secondary)] mb-2 uppercase tracking-widest font-mono">
                 Password
               </label>
               <input
+                id="admin-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -102,7 +96,7 @@ export function AdminLogin() {
             </div>
 
             {error && (
-              <div className="flex items-center gap-2 p-3 border border-red-500 bg-red-900/20 text-red-400">
+              <div role="alert" className="flex items-center gap-2 p-3 border border-red-500 bg-red-900/20 text-red-400">
                 <AlertCircle size={18} />
                 <span className="text-sm font-mono">{error}</span>
               </div>

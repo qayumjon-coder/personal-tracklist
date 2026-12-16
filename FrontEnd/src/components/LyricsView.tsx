@@ -21,26 +21,39 @@ export function LyricsView({ song, audioRef, onClose }: LyricsViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLParagraphElement>(null);
 
-  // Parse LRC into structured data
+  // Parse LRC into structured data (supporting multi-timestamp lines and ignoring metadata tags)
   const lyricsData = useMemo(() => {
     if (!song.lyrics) return [];
-    
+
     const lines = song.lyrics.split('\n');
     const parsed: LyricsLine[] = [];
-    const lrcRegex = /^\[(\d+):(\d+(?:\.\d+)?)\](.*)/;
+    const metaTagRegex = /^\[(ti|ar|al|au|by|length|offset|re|ve):.*\]$/i;
+    const timestampRegex = /\[(\d+):(\d+(?:\.\d+)?)\]/g;
 
-    lines.forEach(line => {
-      const match = line.trim().match(lrcRegex);
-      if (match) {
-        const mins = parseInt(match[1]);
-        const secs = parseFloat(match[2]);
-        const text = match[3].trim();
-        parsed.push({ time: mins * 60 + secs, text: text || "•••" });
-      } else if (line.trim()) {
-        // Fallback or header lines (without timestamps)
-        parsed.push({ time: -1, text: line.trim() });
+    lines.forEach(rawLine => {
+      const trimmed = rawLine.trim();
+      if (!trimmed || metaTagRegex.test(trimmed)) return;
+
+      const timestamps: number[] = [];
+      let match: RegExpExecArray | null;
+      timestampRegex.lastIndex = 0;
+      while ((match = timestampRegex.exec(trimmed)) !== null) {
+        timestamps.push(parseInt(match[1], 10) * 60 + parseFloat(match[2]));
+      }
+
+      if (timestamps.length > 0) {
+        const text = trimmed.replace(timestampRegex, '').trim();
+        timestamps.forEach(time => {
+          parsed.push({ time, text: text || '•••' });
+        });
+      } else {
+        parsed.push({ time: -1, text: trimmed });
       }
     });
+
+    if (parsed.some(l => l.time !== -1)) {
+      parsed.sort((a, b) => a.time - b.time);
+    }
 
     return parsed;
   }, [song.lyrics]);
@@ -108,19 +121,20 @@ export function LyricsView({ song, audioRef, onClose }: LyricsViewProps) {
       <div className="absolute inset-0 bg-black/80 z-10" />
 
       {/* Header */}
-      <div className="relative z-20 w-full max-w-4xl flex items-center justify-between p-6 md:p-10">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-[var(--accent)]/10 border border-[var(--accent)]/30 rounded-full">
+      <div className="relative z-20 w-full max-w-4xl flex items-center justify-between gap-3 p-6 md:p-10">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="p-2 bg-[var(--accent)]/10 border border-[var(--accent)]/30 rounded-full shrink-0">
             <Mic2 size={20} className="text-[var(--accent)]" />
           </div>
-          <div>
-            <h2 className="text-white font-black text-lg uppercase tracking-wider">{song.title}</h2>
-            <p className="text-[var(--text-secondary)] font-mono text-xs uppercase tracking-[0.2em]">{song.artist}</p>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-white font-black text-lg uppercase tracking-wider truncate">{song.title}</h2>
+            <p className="text-[var(--text-secondary)] font-mono text-xs uppercase tracking-[0.2em] truncate">{song.artist}</p>
           </div>
         </div>
         <button 
+          type="button"
           onClick={onClose}
-          className="p-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-full transition-all duration-300 group"
+          className="p-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-full transition-all duration-300 group shrink-0"
           title="Exit Karaoke Mode"
           aria-label="Close lyrics"
         >
@@ -147,8 +161,12 @@ export function LyricsView({ song, audioRef, onClose }: LyricsViewProps) {
                   ref={isActive ? activeLineRef : null}
                   className={`
                     text-3xl md:text-5xl lg:text-6xl font-black transition-all duration-700 cursor-default leading-tight tracking-tight selection:bg-[var(--accent)]/30
-                    ${isActive ? 'text-white scale-105 blur-0' : 'text-white/20 blur-[1px]'}
-                    ${!hasTimestamps ? 'text-white/60 hover:text-white' : ''}
+                    ${!hasTimestamps
+                      ? 'text-white/80 hover:text-white blur-0'
+                      : isActive
+                      ? 'text-white scale-105 blur-0'
+                      : 'text-white/25 blur-[1px]'
+                    }
                   `}
                 >
                   {line.text}

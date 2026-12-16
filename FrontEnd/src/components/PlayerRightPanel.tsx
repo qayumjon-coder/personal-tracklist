@@ -24,11 +24,10 @@ interface PlayerRightPanelProps {
   onDrawerTouchMove: (e: React.TouchEvent) => void;
   onDrawerTouchEnd: () => void;
   drawerTouchStartY: number | null;
-  isConfigMenuOpen: boolean;
-  setIsConfigMenuOpen: (open: boolean) => void;
   onRemoveFromPlaylist: (id: number) => void;
   onBulkRemove: (ids: number[]) => void;
   onReorderPlaylist: (startIndex: number, endIndex: number) => void;
+  onPlayAnySong?: (song: Song) => Promise<void> | void;
   localFilesInfo?: any;
   isCached: (id: number) => boolean;
   hasMore?: boolean;
@@ -57,11 +56,10 @@ export function PlayerRightPanel({
   onDrawerTouchMove,
   onDrawerTouchEnd,
   drawerTouchStartY,
-  isConfigMenuOpen: _isConfigMenuOpen,
-  setIsConfigMenuOpen: _setIsConfigMenuOpen,
   onRemoveFromPlaylist,
   onBulkRemove,
   onReorderPlaylist,
+  onPlayAnySong,
   localFilesInfo,
   isCached,
   hasMore,
@@ -237,18 +235,24 @@ export function PlayerRightPanel({
                 currentSong={songs[player.index]}
                 onSelectSong={(song) => {
                   const idx = songs.findIndex(s => s.id === song.id);
-                  if (idx !== -1) player.selectSong(idx);
+                  if (idx !== -1) {
+                    player.selectSong(idx);
+                  } else if (onPlayAnySong) {
+                    void onPlayAnySong(song);
+                  }
                   setIsMobilePlaylistOpen(false);
                 }}
                 onRemove={onRemoveFromPlaylist}
                 onBulkRemove={onBulkRemove}
                 onReorder={onReorderPlaylist}
+                isReorderDisabled={selectedCategory !== "All"}
+                resetPageKey={selectedCategory}
                 localFilesInfo={localFilesInfo}
                 isCached={isCached}
                 onAddToQueue={player.addToQueue}
               />
               {hasMore && onLoadMore && (
-                <div className="p-3 flex justify-center">
+                <div className="shrink-0 p-3 flex justify-center border-t border-[var(--text-secondary)]/10">
                   <button
                     onClick={onLoadMore}
                     disabled={loadingMore}
@@ -331,7 +335,13 @@ export function PlayerRightPanel({
                           key={`${song.id}-${i}`}
                           onClick={() => {
                             const idx = songs.findIndex(s => s.id === song.id);
-                            if (idx !== -1) { playClick(); player.selectSong(idx); }
+                            if (idx !== -1) {
+                              playClick();
+                              player.selectSong(idx);
+                            } else if (onPlayAnySong) {
+                              playClick();
+                              void onPlayAnySong(song);
+                            }
                           }}
                           className={`flex items-center gap-2 px-2 py-2 hover:bg-white/5 w-full text-left transition-colors ${isActive ? 'playlist-active-bg' : ''}`}
                         >

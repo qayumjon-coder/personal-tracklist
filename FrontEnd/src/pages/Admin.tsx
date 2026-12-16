@@ -68,19 +68,6 @@ export default function Admin() {
   const searchModalInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    function handleGlobalKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsSearchModalOpen(prev => !prev);
-      } else if (e.key === 'Escape' && isSearchModalOpen) {
-        setIsSearchModalOpen(false);
-      }
-    }
-    window.addEventListener("keydown", handleGlobalKeyDown);
-    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [isSearchModalOpen]);
-
-  useEffect(() => {
     if (isSearchModalOpen) {
       const timer = setTimeout(() => searchModalInputRef.current?.focus(), 50);
       return () => clearTimeout(timer);
@@ -212,19 +199,32 @@ export default function Admin() {
   const [customDays, setCustomDays] = useState(7);
   const [approving, setApproving] = useState(false);
 
-  useScrollLock(!!deleteConfirmId || lyricsModalOpen || !!approveModal);
+  useScrollLock(!!deleteConfirmId || lyricsModalOpen || !!approveModal || isSearchModalOpen);
 
-  // Close open Admin modals on Escape
+  useEffect(() => {
+    function handleGlobalKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (deleteConfirmId || lyricsModalOpen || approveModal) return;
+        e.preventDefault();
+        setIsSearchModalOpen(prev => !prev);
+      }
+    }
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [deleteConfirmId, lyricsModalOpen, approveModal]);
+
+  // Close topmost Admin modal on Escape
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (deleteConfirmId) setDeleteConfirmId(null);
       else if (lyricsModalOpen) setLyricsModalOpen(false);
       else if (approveModal) setApproveModal(null);
+      else if (isSearchModalOpen) setIsSearchModalOpen(false);
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [deleteConfirmId, lyricsModalOpen, approveModal]);
+  }, [deleteConfirmId, lyricsModalOpen, approveModal, isSearchModalOpen]);
 
   async function loadUploadRequests() {
     setLoadingRequests(true);
@@ -449,8 +449,15 @@ export default function Admin() {
       audio.volume = 0.5;
       audio.onended = () => setPreviewId(null);
       audioRef.current = audio;
-      audio.play().catch(err => console.error("Preview playback failed:", err));
-      setPreviewId(music.id);
+      audio.play()
+        .then(() => {
+          if (audioRef.current === audio) setPreviewId(music.id);
+        })
+        .catch(err => {
+          console.error("Preview playback failed:", err);
+          if (audioRef.current === audio) setPreviewId(null);
+          toast.error("Audio preview ijro etilmadi");
+        });
     }
   }
 
@@ -705,7 +712,7 @@ export default function Admin() {
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex gap-0 mb-8 border border-[var(--text-secondary)]/30 w-fit bg-black/80 backdrop-blur-md">
+      <div className="flex flex-wrap gap-0 mb-8 border border-[var(--text-secondary)]/30 w-full sm:w-fit bg-black/80 backdrop-blur-md">
         <button
           onClick={() => setActiveAdminTab('library')}
           className={`flex items-center gap-2 px-5 py-2.5 text-xs font-mono uppercase tracking-widest transition-all ${activeAdminTab === 'library' ? 'bg-[var(--accent)] text-[var(--bg-main)] font-bold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5'}`}
@@ -1006,8 +1013,8 @@ export default function Admin() {
                     const pct = Math.round(((song.play_count || 0) / maxPlays) * 100);
                     return (
                       <div key={song.id} className="space-y-1">
-                        <div className="flex justify-between text-xs font-mono">
-                          <span className="text-white truncate max-w-[280px] sm:max-w-md">
+                        <div className="flex justify-between text-xs font-mono gap-2">
+                          <span className="text-white truncate min-w-0 flex-1">
                             #{idx + 1} {song.title} <span className="text-[var(--text-secondary)]">({song.artist || 'Unknown'})</span>
                           </span>
                           <span className="text-[var(--accent)] font-bold shrink-0 ml-2">{song.play_count || 0} plays</span>
@@ -1110,7 +1117,7 @@ export default function Admin() {
 
                 {/* Custom Dropdown Popup Menu */}
                 {isCategoryDropdownOpen && (
-                  <div className="absolute right-0 top-full mt-1.5 w-72 sm:w-80 z-50 bg-[#0a0d14]/95 border border-[var(--accent)]/50 backdrop-blur-xl shadow-[0_15px_40px_rgba(0,0,0,0.95),0_0_20px_rgba(var(--accent-rgb),0.25)] p-2 font-mono animate-in fade-in zoom-in-95 duration-150">
+                  <div className="absolute left-0 sm:left-auto right-0 top-full mt-1.5 w-full sm:w-80 z-50 bg-[#0a0d14]/95 border border-[var(--accent)]/50 backdrop-blur-xl shadow-[0_15px_40px_rgba(0,0,0,0.95),0_0_20px_rgba(var(--accent-rgb),0.25)] p-2 font-mono">
                     {/* Inner Mini Search */}
                     <div className="relative mb-2">
                       <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-white/40" />
@@ -1415,7 +1422,7 @@ export default function Admin() {
                       {paginatedList.map((m, idx) => (
                         <div
                           key={m.id}
-                          className={`grid grid-cols-[auto_auto_2fr_1.5fr_1fr_1fr_0.5fr_1.5fr] gap-3 p-4 border-b border-white/10 items-center transition-all ${
+                          className={`grid grid-cols-[auto_auto_2fr_1.4fr_1fr_0.9fr_0.55fr_1.7fr] gap-3 p-4 border-b border-white/10 items-center transition-all ${
                             idx % 2 === 1 ? 'bg-white/[0.03]' : 'bg-[#0a0d14]/40'
                           } hover:bg-[var(--accent)]/5 hover:shadow-[inset_3px_0_0_var(--accent)] ${
                             editingId === m.id ? 'bg-[var(--accent)]/10 ring-1 ring-inset ring-[var(--accent)]' : selectedAdminIds.has(m.id) ? 'bg-[var(--accent)]/10' : ''
@@ -1425,6 +1432,7 @@ export default function Admin() {
                             type="checkbox"
                             checked={selectedAdminIds.has(m.id)}
                             onChange={() => toggleSelectAdmin(m.id)}
+                            aria-label={`Select ${m.title}`}
                             className="cyber-checkbox"
                           />
                           {/* Cover */}
@@ -1437,11 +1445,12 @@ export default function Admin() {
                               className="w-full h-full object-cover opacity-80 hover:opacity-100 transition-opacity"
                             />
                             {editingId === m.id && (
-                              <label className="absolute inset-0 bg-black/60 flex items-center justify-center cursor-pointer opacity-0 group-hover/cover:opacity-100 transition-opacity" title="Rasmni o'zgartirish">
+                              <label className="absolute inset-0 bg-black/65 flex items-center justify-center cursor-pointer opacity-90 sm:opacity-0 sm:group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 transition-opacity" title="Rasmni o'zgartirish">
                                 <ImageIcon className="w-5 h-5 text-[var(--accent)]" />
                                 <input
                                   type="file"
-                                  className="hidden"
+                                  className="sr-only"
+                                  aria-label={`Upload new cover for ${m.title}`}
                                   accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
                                   onChange={handleCoverChange}
                                 />
@@ -1495,16 +1504,23 @@ export default function Admin() {
                             {editingId === m.id ? (
                               <div className="flex flex-col gap-2">
                                 <select
-                                  className="w-full bg-black/50 border border-[var(--text-secondary)] p-2 text-sm focus:border-[var(--accent)] focus:outline-none appearance-none"
+                                  className="w-full bg-[#0a0d14] text-white border border-[var(--text-secondary)] p-2 text-sm focus:border-[var(--accent)] focus:outline-none appearance-none"
                                   value={editForm.category || "General"}
                                   onChange={e => setEditForm({ ...editForm, category: e.target.value })}
                                 >
-                                  {categories.map(c => <option key={c} value={c}>{c}</option>)}
-                                  <option value="New">+ New...</option>
+                                  {editForm.category && editForm.category !== "New" && !categories.includes(editForm.category) && (
+                                    <option value={editForm.category} className="bg-[#0a0d14] text-white">
+                                      {editForm.category}
+                                    </option>
+                                  )}
+                                  {categories.map(c => (
+                                    <option key={c} value={c} className="bg-[#0a0d14] text-white">{c}</option>
+                                  ))}
+                                  <option value="New" className="bg-[#0a0d14] text-[var(--accent)]">+ New...</option>
                                 </select>
                                 {editForm.category === "New" && (
                                   <input
-                                    className="w-full bg-black/50 border border-[var(--accent)] p-2 text-sm focus:border-[var(--accent)] focus:outline-none translate-y-0 opacity-100 animate-in fade-in slide-in-from-top-2"
+                                    className="w-full bg-black/50 border border-[var(--accent)] p-2 text-sm focus:border-[var(--accent)] focus:outline-none"
                                     placeholder="Type new category..."
                                     value={newCategoryInput}
                                     onChange={e => setNewCategoryInput(e.target.value)}
@@ -1568,30 +1584,36 @@ export default function Admin() {
                           </div>
 
                           {/* Action Buttons */}
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             {editingId === m.id ? (
                               <>
                                 <button
+                                  type="button"
                                   onClick={() => saveEdit(m.id)}
                                   disabled={saving}
-                                  className="p-2 border border-[var(--accent)] bg-[var(--accent)] text-[var(--bg-main)] hover:bg-transparent hover:text-[var(--accent)] transition-all"
+                                  aria-label={`Save ${m.title}`}
+                                  className="p-1.5 border border-[var(--accent)] bg-[var(--accent)] text-[var(--bg-main)] hover:bg-transparent hover:text-[var(--accent)] transition-all"
                                   title="Save"
                                 >
-                                  <Save size={16} />
+                                  <Save size={15} />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={cancelEdit}
-                                  className="p-2 border border-red-500/50 text-red-400 hover:bg-red-500/10 transition-all"
+                                  aria-label={`Cancel editing ${m.title}`}
+                                  className="p-1.5 border border-red-500/50 text-red-400 hover:bg-red-500/10 transition-all"
                                   title="Cancel"
                                 >
-                                  <X size={16} />
+                                  <X size={15} />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => setLyricsModalOpen(true)}
-                                  className="p-2 border border-[var(--text-secondary)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-all ml-2"
+                                  aria-label={`Edit lyrics for ${m.title}`}
+                                  className="px-2 py-1.5 border border-[var(--text-secondary)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-all"
                                   title="Edit Lyrics"
                                 >
-                                  <span className="text-xs font-bold font-mono">LYRICS</span>
+                                  <span className="text-[11px] font-bold font-mono">LYRICS</span>
                                 </button>
                               </>
                             ) : (
@@ -1690,7 +1712,7 @@ export default function Admin() {
                 <ShieldCheck size={14} className="text-green-400" />
                 <span className="text-[10px] font-mono uppercase tracking-[0.25em] text-green-400">Ruxsat Muddatini Belgilang</span>
               </div>
-              <button onClick={() => setApproveModal(null)} className="text-[var(--text-secondary)] hover:text-red-400"><X size={16} /></button>
+              <button type="button" onClick={() => setApproveModal(null)} aria-label="Close approval modal" className="text-[var(--text-secondary)] hover:text-red-400"><X size={16} /></button>
             </div>
 
             <div className="p-6">
@@ -1829,7 +1851,7 @@ export default function Admin() {
           <div className="bg-[var(--bg-main)] border border-[var(--accent)] w-full max-w-2xl p-6 shadow-[0_0_50px_rgba(var(--accent-rgb),0.2)] flex flex-col h-[80vh]">
             <div className="flex justify-between items-center mb-4 border-b border-[var(--text-secondary)] pb-4">
               <h3 className="text-xl font-bold tracking-widest text-[var(--accent)]">EDIT LYRICS</h3>
-              <button onClick={() => setLyricsModalOpen(false)} className="text-[var(--text-secondary)] hover:text-red-500">
+              <button type="button" onClick={() => setLyricsModalOpen(false)} aria-label="Close lyrics modal" className="text-[var(--text-secondary)] hover:text-red-500">
                 <X size={24} />
               </button>
             </div>
@@ -1879,7 +1901,9 @@ export default function Admin() {
               />
               {searchModalQuery && (
                 <button
+                  type="button"
                   onClick={() => setSearchModalQuery("")}
+                  aria-label="Clear search query"
                   className="p-1 text-white/40 hover:text-white transition-colors"
                   title="Tozalash"
                 >

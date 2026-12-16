@@ -172,12 +172,16 @@ export function PlayerCommandPalette({
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         e.stopPropagation();
-        setSelectedIndex(prev => (prev + 1) % Math.max(1, searchResults.length));
+        if (searchResults.length === 0) return;
+        setSelectedIndex(prev => (prev + 1) % searchResults.length);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         e.stopPropagation();
-        setSelectedIndex(prev => (prev - 1 + searchResults.length) % Math.max(1, searchResults.length));
+        if (searchResults.length === 0) return;
+        setSelectedIndex(prev => (prev - 1 + searchResults.length) % searchResults.length);
       } else if (e.key === "Enter") {
+        const activeTag = (e.target as HTMLElement | null)?.tagName;
+        if (activeTag === "BUTTON" || activeTag === "A") return;
         e.preventDefault();
         e.stopPropagation();
         const targetSong = searchResults[selectedIndex];
@@ -329,7 +333,7 @@ export function PlayerCommandPalette({
               <div
                 key={song.id}
                 onMouseEnter={() => setSelectedIndex(idx)}
-                className={`flex items-center justify-between gap-3 p-2.5 border transition-all group ${
+                className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 p-2.5 border transition-all group ${
                   isSelected
                     ? 'bg-[var(--accent)]/15 border-[var(--accent)] shadow-[0_0_12px_rgba(var(--accent-rgb),0.2)]'
                     : isCurrentPlaying
@@ -428,7 +432,7 @@ export function PlayerCommandPalette({
                 </div>
 
                 {/* Right: Actions Bar */}
-                <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+                <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0 pl-12 sm:pl-0">
                   {/* Like Button */}
                   <button
                     type="button"

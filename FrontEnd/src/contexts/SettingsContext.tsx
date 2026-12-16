@@ -34,15 +34,15 @@ interface SettingsContextType {
 }
 
 export const THEME_COLORS = {
-  aqua: { primary: "#00FFFF", secondary: "#008888" },
-  green: { primary: "#00FF00", secondary: "#008800" },
-  amber: { primary: "#FFB000", secondary: "#885500" },
-  pink: { primary: "#FF00FF", secondary: "#880088" },
-  red: { primary: "#FF0000", secondary: "#880000" },
+  aqua: { primary: "#00FFFF", secondary: "#28B8B8" },
+  green: { primary: "#00FF00", secondary: "#2EB82E" },
+  amber: { primary: "#FFB000", secondary: "#CC8A1A" },
+  pink: { primary: "#FF00FF", secondary: "#D955D9" },
+  red: { primary: "#FF0000", secondary: "#E05555" },
   neon: { primary: "#00FFFF", secondary: "#FF00FF" },
   toxic: { primary: "#00FF00", secondary: "#9D00FF" },
   sunset: { primary: "#FFCC00", secondary: "#FF0066" },
-  matrix: { primary: "#00FF00", secondary: "#003300" },
+  matrix: { primary: "#00FF00", secondary: "#28A845" },
 };
 
 export const hexToRgb = (hex: string) => {

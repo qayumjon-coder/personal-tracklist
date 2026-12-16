@@ -9,14 +9,12 @@ export function NotFound() {
         <title>404 — Signal Lost | Fronto</title>
         <meta name="robots" content="noindex, nofollow" />
       </Helmet>
-      <div className="retro-grid" />
-      <div className="scanline" />
 
       <div className="relative z-10 w-full max-w-lg text-center">
         {/* Glitch 404 */}
         <div className="relative mb-8">
           <div
-            className="text-[120px] md:text-[160px] font-black leading-none select-none"
+            className="glitch-404 text-[120px] md:text-[160px] font-black leading-none select-none"
             style={{
               color: 'var(--accent)',
               textShadow: '4px 0 #ff0080, -4px 0 #00ffff',

@@ -72,9 +72,20 @@ export function usePlaylist() {
     };
 
     const reorderPlaylist = (startIndex: number, endIndex: number) => {
+        if (
+            startIndex < 0 ||
+            startIndex >= playlist.length ||
+            endIndex < 0 ||
+            playlist.length < 2
+        ) {
+            return;
+        }
+        const safeEnd = Math.min(endIndex, playlist.length - 1);
+        if (startIndex === safeEnd) return;
         const newPlaylist = Array.from(playlist);
         const [removed] = newPlaylist.splice(startIndex, 1);
-        newPlaylist.splice(endIndex, 0, removed);
+        if (!removed) return;
+        newPlaylist.splice(safeEnd, 0, removed);
         setPlaylist(newPlaylist);
         saveToStorage(newPlaylist);
     };

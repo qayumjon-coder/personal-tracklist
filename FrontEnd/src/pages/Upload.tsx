@@ -172,6 +172,7 @@ export function Upload() {
   const [coverUrl, setCoverUrl] = useState<string>("");
   const [coverTab, setCoverTab] = useState<"file" | "url">("file");
   const [previewUrl, setPreviewUrlState] = useState<string | null>(null);
+  const [coverImgError, setCoverImgError] = useState(false);
   const previewUrlRef = useRef<string | null>(null);
   const coverEpochRef = useRef(0);
   const progressIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -184,6 +185,7 @@ export function Upload() {
     }
     previewUrlRef.current = nextUrl;
     setPreviewUrlState(nextUrl);
+    setCoverImgError(false);
   }, []);
 
   useEffect(() => {
@@ -284,8 +286,9 @@ export function Upload() {
 
   // ── File handlers ───────────────────────────────────────────────────────────
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>, type: "audio" | "cover") => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) {
 
       if (type === "audio") {
         const check = validateAudioFile(file);
@@ -325,10 +328,13 @@ export function Upload() {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const blob = new Blob([picture.data as any], { type: picture.format });
             const extractedFile = new File([blob], `extracted_cover.${picture.format.split('/')[1] || 'jpg'}`, { type: picture.format });
-            
-            setCoverFile(extractedFile);
-            setCoverUrl("");
-            setPreviewUrl(URL.createObjectURL(blob));
+            const coverCheck = validateImageFile(extractedFile);
+            if (coverCheck.valid) {
+              coverEpochRef.current++;
+              setCoverFile(extractedFile);
+              setCoverUrl("");
+              setPreviewUrl(URL.createObjectURL(blob));
+            }
           }
 
           setFormData(prev => ({
@@ -467,25 +473,27 @@ export function Upload() {
       });
     }, 300);
 
-    let finalDuration = formData.duration;
-    if (!finalDuration && audioFile) {
-        const durUrl = URL.createObjectURL(audioFile);
-        finalDuration = await new Promise((resolve) => {
-            const audio = new Audio(durUrl);
-            audio.onloadedmetadata = () => {
-              URL.revokeObjectURL(durUrl);
-              audio.src = '';
-              resolve(isFinite(audio.duration) ? audio.duration : 0);
-            };
-            audio.onerror = () => {
-              URL.revokeObjectURL(durUrl);
-              audio.src = '';
-              resolve(0);
-            };
-        });
-    }
-
     try {
+      let finalDuration = formData.duration;
+      if (!finalDuration && audioFile) {
+        const durUrl = URL.createObjectURL(audioFile);
+        finalDuration = await new Promise<number>((resolve) => {
+          const audio = new Audio(durUrl);
+          let settled = false;
+          const finish = (dur: number) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            URL.revokeObjectURL(durUrl);
+            audio.src = '';
+            resolve(dur);
+          };
+          const timer = window.setTimeout(() => finish(0), 5000);
+          audio.onloadedmetadata = () => finish(isFinite(audio.duration) ? audio.duration : 0);
+          audio.onerror = () => finish(0);
+        });
+      }
+
       const uploaderName = isAuthenticated ? 'Admin' : (localStorage.getItem('fronto_uploader_name') || 'User');
       const uploaderFp = isAuthenticated ? 'admin' : (localStorage.getItem('fronto_fp') || 'unknown');
 
@@ -520,6 +528,15 @@ export function Upload() {
       setLoading(false);
     }
   };
+
+  if (authLoading || permStatus === 'checking' || (!isAuthenticated && permStatus !== 'granted')) {
+    return (
+      <div className="w-full min-h-[70vh] flex flex-col items-center justify-center gap-3 text-[var(--accent)] font-mono">
+        <Loader2 size={28} className="animate-spin" />
+        <span className="text-xs uppercase tracking-[0.25em]">Verifying Upload Access...</span>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-4xl mx-auto p-6 md:p-12 relative z-10 flex flex-col gap-8 text-[var(--text-primary)] font-mono" onPaste={handlePaste}>
@@ -597,11 +614,11 @@ export function Upload() {
       </div>
 
       {/* ── Mode Selection Tabs (Single vs Batch) ────────────────────────── */}
-      <div className="flex gap-0 border border-white/20 w-fit bg-black/80 backdrop-blur-md mb-2">
+      <div className="flex flex-wrap gap-0 border border-white/20 w-full sm:w-fit bg-black/80 backdrop-blur-md mb-2">
         <button
           type="button"
           onClick={() => setUploadMode("single")}
-          className={`flex items-center gap-2 px-6 py-2.5 text-xs font-mono uppercase tracking-widest transition-all ${
+          className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-6 py-2.5 text-xs font-mono uppercase tracking-widest transition-all ${
             uploadMode === "single"
               ? "bg-[var(--accent)] text-black font-black shadow-[0_0_15px_rgba(var(--accent-rgb),0.3)]"
               : "text-white/70 hover:text-white hover:bg-white/5"
@@ -612,7 +629,7 @@ export function Upload() {
         <button
           type="button"
           onClick={() => setUploadMode("batch")}
-          className={`flex items-center gap-2 px-6 py-2.5 text-xs font-mono uppercase tracking-widest transition-all relative ${
+          className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-6 py-2.5 text-xs font-mono uppercase tracking-widest transition-all relative ${
             uploadMode === "batch"
               ? "bg-[var(--accent)] text-black font-black shadow-[0_0_15px_rgba(var(--accent-rgb),0.3)]"
               : "text-white/70 hover:text-white hover:bg-white/5"
@@ -647,8 +664,8 @@ export function Upload() {
           Qo'shiq havolasini kiriting → nom, artist va muqova avtomatik to'ldiriladi. So'ng faqat audio faylni yuklang.
         </p>
 
-        <div className="flex gap-3">
-          <div className="relative flex-1">
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1 min-w-0">
             <input
               type="url"
               value={importUrl}
@@ -712,8 +729,9 @@ export function Upload() {
         {/* Left Column: Text Inputs */}
         <div className="space-y-6">
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-[var(--accent)] text-glow uppercase tracking-widest font-mono">Track Title *</label>
+            <label htmlFor="upload-title" className="block text-xs font-bold text-[var(--accent)] text-glow uppercase tracking-widest font-mono">Track Title *</label>
             <input
+              id="upload-title"
               type="text"
               value={formData.title}
               onChange={(e) => setFormData({ ...formData, title: e.target.value })}
@@ -724,8 +742,9 @@ export function Upload() {
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-[var(--accent)] text-glow uppercase tracking-widest font-mono">Artist Name *</label>
+            <label htmlFor="upload-artist" className="block text-xs font-bold text-[var(--accent)] text-glow uppercase tracking-widest font-mono">Artist Name *</label>
             <input
+              id="upload-artist"
               type="text"
               value={formData.artist}
               onChange={(e) => setFormData({ ...formData, artist: e.target.value })}
@@ -819,8 +838,9 @@ export function Upload() {
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-[var(--accent)] text-glow uppercase tracking-widest font-mono">Lyrics (Optional)</label>
+            <label htmlFor="upload-lyrics" className="block text-xs font-bold text-[var(--accent)] text-glow uppercase tracking-widest font-mono">Lyrics (Optional)</label>
             <textarea
+              id="upload-lyrics"
               value={formData.lyrics}
               onChange={(e) => setFormData({ ...formData, lyrics: e.target.value })}
               className="w-full h-32 bg-black/70 border border-white/25 text-white p-3 focus:outline-none focus:border-[var(--accent)] focus:shadow-[0_0_12px_rgba(var(--accent-rgb),0.4)] transition-all text-sm font-mono resize-none custom-scrollbar placeholder:text-white/40"
@@ -957,7 +977,19 @@ export function Upload() {
 
               {previewUrl ? (
                 <div className="absolute inset-0 w-full h-full">
-                  <img src={previewUrl} alt="Cover Preview" className="w-full h-full object-cover" />
+                  <img
+                    src={previewUrl}
+                    alt="Cover Preview"
+                    onLoad={() => setCoverImgError(false)}
+                    onError={() => setCoverImgError(true)}
+                    className={`w-full h-full object-cover ${coverImgError ? 'opacity-20' : ''}`}
+                  />
+                  {coverImgError && (
+                    <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-black/75 z-20">
+                      <AlertCircle size={22} className="text-red-400 mb-1.5" />
+                      <span className="text-xs font-mono text-red-300">Rasm yuklanmadi — havolani tekshiring</span>
+                    </div>
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/50 pointer-events-none" />
                   
                   {/* Badge & actions on preview */}

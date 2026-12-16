@@ -88,20 +88,24 @@ export function MiniPlayer({
     }
   }, [currentSong?.id]);
 
-  // Ultra-smooth currentTime sync via rAF
+  // Ultra-smooth currentTime sync via rAF only while visible and playing
+  const isMiniVisible = location.pathname !== "/" && Boolean(currentSong) && !isDismissed;
   useEffect(() => {
+    if (!isMiniVisible) return;
+
     const update = () => {
-      const audio = audioRef?.current;
-      if (audio && !isDraggingSeek) {
-        setCurrentTime(audio.currentTime);
+      if (audioRef?.current && !isDraggingSeek) {
+        setCurrentTime(audioRef.current.currentTime);
       }
-      rafRef.current = requestAnimationFrame(update);
+      if (playing) {
+        rafRef.current = requestAnimationFrame(update);
+      }
     };
     rafRef.current = requestAnimationFrame(update);
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [audioRef, isDraggingSeek]);
+  }, [audioRef, isDraggingSeek, playing, isMiniVisible, currentSong?.id]);
 
   // Calculate seek percentage from clientX
   const calcSeekPct = (clientX: number, target: HTMLDivElement | null) => {
@@ -136,6 +140,19 @@ export function MiniPlayer({
     }
   };
 
+  const handleSeekKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!duration || duration <= 0 || !onSeek) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      const step = e.shiftKey ? 10 : 2;
+      const curPct = (currentTime / duration) * 100;
+      const nextPct = Math.min(100, Math.max(0, curPct + (e.key === 'ArrowRight' ? step : -step)));
+      setCurrentTime((nextPct / 100) * duration);
+      onSeek(nextPct);
+    }
+  };
+
   // Hide when on main player page ("/") or when no song is active
   if (location.pathname === "/" || !currentSong) return null;
 
@@ -164,7 +181,7 @@ export function MiniPlayer({
       <div
         className="bg-black/95 border border-[var(--accent)] text-white backdrop-blur-2xl shadow-[0_0_40px_rgba(0,0,0,0.9),0_0_25px_rgba(var(--accent-rgb),0.25)] w-[min(360px,calc(100vw-2rem))] sm:w-[420px] relative overflow-hidden transition-[height,box-shadow,border-color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
         style={{
-          height: isExpanded ? '435px' : '62px'
+          height: isExpanded ? '435px' : '64px'
         }}
       >
         {/* ══════════════════════════════════════════════════════════════════════ */}
@@ -181,8 +198,11 @@ export function MiniPlayer({
             onPointerDown={(e) => handleSeekStart(e, seekTrackCompactRef)}
             onPointerMove={(e) => handleSeekMove(e, seekTrackCompactRef)}
             onPointerUp={handleSeekEnd}
+            onPointerCancel={handleSeekEnd}
             onPointerLeave={() => setSeekHoverPct(null)}
-            className="w-full h-1.5 group/seek cursor-pointer relative bg-white/10 border-b border-white/15"
+            onKeyDown={handleSeekKeyDown}
+            tabIndex={isExpanded ? -1 : 0}
+            className="w-full h-2 group/seek cursor-pointer relative bg-white/10 border-b border-white/15 touch-none focus:outline-none"
             title={seekHoverPct !== null && duration > 0 ? `Seek to: ${formatTime((seekHoverPct / 100) * duration)}` : "Click or drag to seek"}
             role="slider"
             aria-label="Song progress"
@@ -196,8 +216,8 @@ export function MiniPlayer({
             />
             {seekHoverPct !== null && duration > 0 && !isExpanded && (
               <div
-                className="absolute top-2 px-1.5 py-0.5 bg-black/95 border border-[var(--accent)] text-[var(--accent)] text-[8px] font-mono shadow-md pointer-events-none -translate-x-1/2 z-30"
-                style={{ left: `${seekHoverPct}%` }}
+                className="absolute top-2.5 px-1.5 py-0.5 bg-black/95 border border-[var(--accent)] text-[var(--accent)] text-[8px] font-mono shadow-md pointer-events-none -translate-x-1/2 z-30"
+                style={{ left: `clamp(22px, ${seekHoverPct}%, calc(100% - 22px))` }}
               >
                 {formatTime((seekHoverPct / 100) * duration)}
               </div>
@@ -414,8 +434,11 @@ export function MiniPlayer({
                 onPointerDown={(e) => handleSeekStart(e, seekTrackExpandedRef)}
                 onPointerMove={(e) => handleSeekMove(e, seekTrackExpandedRef)}
                 onPointerUp={handleSeekEnd}
+                onPointerCancel={handleSeekEnd}
                 onPointerLeave={() => setSeekHoverPct(null)}
-                className="w-full h-2 group/seek cursor-pointer relative bg-white/10 border border-white/15"
+                onKeyDown={handleSeekKeyDown}
+                tabIndex={isExpanded ? 0 : -1}
+                className="w-full h-2.5 group/seek cursor-pointer relative bg-white/10 border border-white/15 touch-none focus:outline-none"
                 title={seekHoverPct !== null && duration > 0 ? `Seek to: ${formatTime((seekHoverPct / 100) * duration)}` : "Click or drag to seek"}
                 role="slider"
                 aria-label="Song progress"

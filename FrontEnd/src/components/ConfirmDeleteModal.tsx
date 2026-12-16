@@ -21,7 +21,8 @@ export function ConfirmDeleteModal({ isOpen, onClose, onConfirm, songTitle, coun
 
   if (!isOpen) return null;
 
-  const isBulk = count && count > 1;
+  const isBulk = count !== undefined && count > 1;
+  const targetLabel = songTitle ? `"${songTitle}"` : (count === 1 ? '1 selected song' : 'this track');
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Confirm deletion" className="fixed inset-0 z-[200] flex items-center justify-center p-4 animate-in fade-in duration-200">
@@ -53,7 +54,7 @@ export function ConfirmDeleteModal({ isOpen, onClose, onConfirm, songTitle, coun
                 {isBulk ? (
                   <>Are you sure you want to delete <span className="text-[var(--accent)] font-bold">{count} tracks</span> from the playlist?</>
                 ) : (
-                  <>Are you sure you want to delete <span className="text-[var(--accent)] font-bold">"{songTitle}"</span> from the playlist?</>
+                  <>Are you sure you want to delete <span className="text-[var(--accent)] font-bold">{targetLabel}</span> from the playlist?</>
                 )}
               </p>
               <p className="text-xs text-[var(--text-secondary)]/60 font-mono mt-2 uppercase tracking-wider">

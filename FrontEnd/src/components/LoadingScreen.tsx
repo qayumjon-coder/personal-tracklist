@@ -120,7 +120,7 @@ export function LoadingScreen({ onSkip }: LoadingScreenProps) {
 
         <div className="flex flex-col gap-1 min-h-[60px]">
             {logs.map((log, i) => (
-                <div key={i} className={`text-[9px] uppercase tracking-tighter transition-opacity duration-200 ${i === logs.length - 1 ? 'text-[var(--accent)] opacity-100' : 'text-[var(--accent)]/50 opacity-70'}`}>
+                <div key={log} className={`text-[9px] uppercase tracking-tighter transition-opacity duration-200 ${i === logs.length - 1 ? 'text-[var(--accent)] opacity-100' : 'text-[var(--accent)]/50 opacity-70'}`}>
                     {log}
                 </div>
             ))}

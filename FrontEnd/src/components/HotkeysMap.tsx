@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { X, Keyboard } from 'lucide-react';
 import { useScrollLock } from '../hooks/useScrollLock';
 
@@ -22,6 +23,29 @@ const hotkeys = [
 
 export function HotkeysMap({ isOpen, onClose }: HotkeysMapProps) {
   useScrollLock(isOpen);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      if (prevFocusRef.current && document.contains(prevFocusRef.current)) {
+        prevFocusRef.current.focus();
+      }
+      prevFocusRef.current = null;
+      return;
+    }
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus();
+
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -29,12 +53,16 @@ export function HotkeysMap({ isOpen, onClose }: HotkeysMapProps) {
     <div role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" className="fixed inset-0 z-[200] flex items-center justify-center p-4">
       {/* Backdrop */}
       <div 
-        className="absolute inset-0 bg-black/60 backdrop-blur-md animate-in fade-in duration-300"
+        className="absolute inset-0 bg-black/60 backdrop-blur-md"
         onClick={onClose}
       />
       
       {/* Modal */}
-      <div className="relative w-full max-w-2xl bg-black/90 border border-[var(--accent)]/50 shadow-[0_0_30px_rgba(var(--accent-rgb),0.15)] animate-in zoom-in-95 fade-in duration-300">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar bg-black/90 border border-[var(--accent)]/50 shadow-[0_0_30px_rgba(var(--accent-rgb),0.15)] outline-none"
+      >
         
         {/* Cyberpunk Decorative Corners */}
         <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-[var(--accent)] -translate-x-1 -translate-y-1" />
@@ -61,7 +89,12 @@ export function HotkeysMap({ isOpen, onClose }: HotkeysMapProps) {
         <div className="p-6 md:p-8">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-5">
             {hotkeys.map((hotkey, index) => (
-              <div key={index} className="flex items-center justify-between group">
+              <div
+                key={index}
+                className={`items-center justify-between group ${
+                  hotkey.key.includes('Ctrl + `') ? 'hidden md:flex' : 'flex'
+                }`}
+              >
                 <span className="kbd text-[10px] min-w-[80px] text-center group-hover:border-[var(--accent)]/60 group-hover:bg-[var(--accent)]/15 transition-all">
                   {hotkey.key}
                 </span>

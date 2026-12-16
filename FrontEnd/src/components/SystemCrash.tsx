@@ -6,9 +6,13 @@ export function SystemCrash() {
 
   const [corruption, setCorruption] = useState<string>("");
 
-  // Phase 0: VRAM Memory Corruption (The Glitch)
+  // Phase 0: VRAM Memory Corruption (The Glitch — skipped if reduced-motion enabled)
   useEffect(() => {
     if (phase === 0) {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        setPhase(1);
+        return;
+      }
       const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%^&*()_+-=<>?[]{}|;:,.~`▒▓█▄▀■";
       const generateGarbage = () => Array.from({ length: 2000 }).map(() => chars[Math.floor(Math.random() * chars.length)]).join('');
       
@@ -132,9 +136,9 @@ export function SystemCrash() {
   }
 
   return (
-    <div className="w-full h-screen bg-black text-[#a8a8a8] font-mono text-xs sm:text-sm p-4 overflow-hidden selection:bg-white selection:text-black">
+    <div className="w-full h-screen bg-black text-[#a8a8a8] font-mono text-xs sm:text-sm p-4 overflow-y-auto custom-scrollbar selection:bg-white selection:text-black relative">
       {/* Scanline effect over the crash terminal */}
-      <div className="absolute inset-0 pointer-events-none z-50 opacity-10" style={{ background: 'repeating-linear-gradient(0deg, #fff 0px, transparent 1px) 0 0 / 100% 3px' }}></div>
+      <div className="fixed inset-0 pointer-events-none z-50 opacity-10" style={{ background: 'repeating-linear-gradient(0deg, #fff 0px, transparent 1px) 0 0 / 100% 3px' }}></div>
       
       <div className="max-w-5xl relative z-10">
         {logs.map((log, i) => {
@@ -150,11 +154,20 @@ export function SystemCrash() {
           );
         })}
         {phase === 4 && (
-          <div className="mt-4 flex flex-col gap-2">
+          <div className="mt-4 flex flex-col gap-3">
             <div className="text-red-500 font-bold">---[ end Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0) ]---</div>
-            <div className="text-white mt-4 flex items-center gap-2">
-               System halted. Please power off machine manually.
-               <div className="animate-pulse w-2 h-4 bg-[#a8a8a8]"></div>
+            <div className="text-white mt-2 flex items-center gap-2">
+              System halted. Click Reboot System to restore Fronto Player.
+              <div className="animate-pulse w-2 h-4 bg-[#a8a8a8]" />
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 border border-red-500 text-red-400 hover:bg-red-500 hover:text-black font-bold text-xs uppercase tracking-widest transition-colors"
+              >
+                REBOOT SYSTEM
+              </button>
             </div>
           </div>
         )}

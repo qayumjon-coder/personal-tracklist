@@ -149,7 +149,7 @@ function EdgeHaloProgressCanvas({ playing, analyser, progressPct }: EdgeHaloCanv
         drawRay(x, botAttachY, botAttachY + lenBot, botBars[i], baseAlpha);
       }
 
-      if (playing) {
+      if (playing || topBars.some(v => v > 0.015) || botBars.some(v => v > 0.015)) {
         rafRef.current = requestAnimationFrame(drawFrame);
       }
     };
@@ -169,13 +169,20 @@ function EdgeHaloProgressCanvas({ playing, analyser, progressPct }: EdgeHaloCanv
   );
 }
 
+const WAVEFORM_BARS = Array.from({ length: 36 }, (_, i) => Math.floor(Math.sin((i * 11) % 7) * 35 + 50));
+
 export function ProgressBar({ progress, buffered = 0, onSeek, duration, playing = false, analyser = null }: ProgressBarProps) {
   const { progressBarMode } = useSettings();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
+  const onSeekRef = useRef(onSeek);
   const [isDragging, setIsDragging] = useState(false);
   const [localProgress, setLocalProgress] = useState(() => Math.min(100, Math.max(0, progress || 0)));
   const [hovered, setHovered] = useState(false);
+
+  useEffect(() => {
+    onSeekRef.current = onSeek;
+  }, [onSeek]);
 
   useEffect(() => {
     // Keep localProgress in sync when not dragging
@@ -187,7 +194,7 @@ export function ProgressBar({ progress, buffered = 0, onSeek, duration, playing 
     if (!el) return 0;
     const rect = el.getBoundingClientRect();
     const x = clientX - rect.left;
-    const pct = Math.min(100, Math.max(0, (x / rect.width) * 100));
+    const pct = Math.min(100, Math.max(0, (x / Math.max(1, rect.width)) * 100));
     return pct;
   };
 
@@ -196,14 +203,7 @@ export function ProgressBar({ progress, buffered = 0, onSeek, duration, playing 
     setIsDragging(true);
     const pct = calcPercentageFromClientX(clientX);
     setLocalProgress(pct);
-    onSeek(pct);
-  };
-
-  const moveDrag = (clientX: number) => {
-    if (!draggingRef.current) return;
-    const pct = calcPercentageFromClientX(clientX);
-    setLocalProgress(pct);
-    onSeek(pct);
+    onSeekRef.current(pct);
   };
 
   const endDrag = () => {
@@ -214,40 +214,40 @@ export function ProgressBar({ progress, buffered = 0, onSeek, duration, playing 
   };
 
   useEffect(() => {
-    const onPointerMove = (e: PointerEvent) => moveDrag(e.clientX);
+    const onPointerMove = (e: PointerEvent) => {
+      if (!draggingRef.current) return;
+      const pct = calcPercentageFromClientX(e.clientX);
+      setLocalProgress(pct);
+      onSeekRef.current(pct);
+    };
     const onPointerUp = () => endDrag();
 
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
     };
   }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Capture the pointer so we keep receiving events
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { }
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore unsupported capture */ }
     startDrag(e.clientX);
   };
 
-  const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    // simple click-to-seek
-    const pct = calcPercentageFromClientX(e.clientX);
-    setLocalProgress(pct);
-    onSeek(pct);
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    // Left/Right arrows for accessibility
+    // Left/Right arrows for accessibility (prevent global track-skip)
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
+      e.stopPropagation();
       const step = e.shiftKey ? 10 : 1; // shift = bigger steps
       const delta = e.key === 'ArrowRight' ? step : -step;
       const next = Math.min(100, Math.max(0, (localProgress || 0) + delta));
       setLocalProgress(next);
-      onSeek(next);
+      onSeekRef.current(next);
     }
   };
 
@@ -256,11 +256,6 @@ export function ProgressBar({ progress, buffered = 0, onSeek, duration, playing 
   // compute tooltip time (seconds)
   const tooltipTime = (typeof duration === 'number' && !isNaN(duration)) ? (duration * safeProgress) / 100 : 0;
 
-  // Generate 36 pseudo-waveform bar heights
-  const waveformBars = useRef<number[]>(
-    Array.from({ length: 36 }, (_, i) => Math.floor(Math.sin((i * 11) % 7) * 35 + 50))
-  ).current;
-
   // Render Standard or Edge Halo Mode
   if (progressBarMode === 'standard' || progressBarMode === 'halo') {
     const isHalo = progressBarMode === 'halo';
@@ -268,14 +263,14 @@ export function ProgressBar({ progress, buffered = 0, onSeek, duration, playing 
       <div
         ref={containerRef}
         onPointerDown={handlePointerDown}
-        onClick={handleClick}
+        onPointerCancel={endDrag}
         onKeyDown={handleKeyDown}
         tabIndex={0}
         aria-label="Song progress"
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
         className={`w-full relative group focus:outline-none touch-none cursor-pointer ${
-          isHalo ? 'py-8' : 'py-2'
+          isHalo ? 'py-6' : 'py-2'
         }`}
         role="slider"
         aria-valuemin={0}
@@ -333,49 +328,51 @@ export function ProgressBar({ progress, buffered = 0, onSeek, duration, playing 
     <div
       ref={containerRef}
       onPointerDown={handlePointerDown}
-      onClick={handleClick}
+      onPointerCancel={endDrag}
       onKeyDown={handleKeyDown}
       tabIndex={0}
       aria-label="Song progress"
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
-      className="w-full h-8 bg-black/40 border border-[var(--text-secondary)]/20 cursor-pointer relative group focus:outline-none touch-none px-1 flex items-center justify-between gap-[2px] overflow-hidden"
+      className="w-full h-8 cursor-pointer relative group focus:outline-none touch-none"
       role="slider"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(safeProgress)}
     >
-      {/* Waveform Bars */}
-      {waveformBars.map((height, i) => {
-        const barPct = (i / waveformBars.length) * 100;
-        const isPassed = barPct <= safeProgress;
-        const isBuffered = buffered > 0 && barPct <= buffered;
-        return (
-          <div
-            key={i}
-            className={`flex-1 transition-all duration-150 pointer-events-none ${
-              isPassed
-                ? 'bg-[var(--accent)] shadow-[0_0_8px_var(--accent)] opacity-90'
-                : isBuffered
-                ? 'bg-[var(--accent)]/30 shadow-[0_0_4px_rgba(var(--accent-rgb),0.2)]'
-                : 'bg-[var(--text-secondary)]/20 opacity-30 group-hover:opacity-50'
-            }`}
-            style={{ height: `${height}%` }}
-          />
-        );
-      })}
+      <div className="w-full h-full bg-black/40 border border-[var(--text-secondary)]/20 px-1 flex items-center justify-between gap-[2px] overflow-hidden relative">
+        {/* Waveform Bars */}
+        {WAVEFORM_BARS.map((height, i) => {
+          const barPct = (i / WAVEFORM_BARS.length) * 100;
+          const isPassed = barPct <= safeProgress;
+          const isBuffered = buffered > 0 && barPct <= buffered;
+          return (
+            <div
+              key={i}
+              className={`flex-1 transition-all duration-150 pointer-events-none ${
+                isPassed
+                  ? 'bg-[var(--accent)] shadow-[0_0_8px_var(--accent)] opacity-90'
+                  : isBuffered
+                  ? 'bg-[var(--accent)]/30 shadow-[0_0_4px_rgba(var(--accent-rgb),0.2)]'
+                  : 'bg-[var(--text-secondary)]/20 opacity-30 group-hover:opacity-50'
+              }`}
+              style={{ height: `${height}%` }}
+            />
+          );
+        })}
 
-      {/* Seek Position Line Indicator */}
-      <div
-        className="absolute top-0 bottom-0 w-[2px] bg-white shadow-[0_0_10px_#fff] z-10 pointer-events-none"
-        style={{ left: `${safeProgress}%` }}
-      />
+        {/* Seek Position Line Indicator */}
+        <div
+          className="absolute top-0 bottom-0 w-[2px] bg-white shadow-[0_0_10px_#fff] z-10 pointer-events-none"
+          style={{ left: `${safeProgress}%` }}
+        />
+      </div>
 
-      {/* Tooltip while hovering/dragging */}
+      {/* Tooltip outside overflow-hidden so hover/drag time is never clipped */}
       {(hovered || isDragging) && (
         <div
-          className="absolute -translate-y-full top-0 px-2 py-1 bg-black/90 backdrop-blur-md border border-[var(--accent)]/50 text-[var(--accent)] text-[10px] font-mono shadow-xl z-20"
-          style={{ left: `${safeProgress}%`, transform: 'translate(-50%, -0.5rem)' }}
+          className="absolute top-0 px-2 py-1 bg-black/90 backdrop-blur-md border border-[var(--accent)]/50 text-[var(--accent)] text-[10px] font-mono shadow-xl z-20 pointer-events-none"
+          style={{ left: `${safeProgress}%`, transform: 'translate(-50%, -2rem)' }}
         >
           {formatTime(tooltipTime)}
         </div>

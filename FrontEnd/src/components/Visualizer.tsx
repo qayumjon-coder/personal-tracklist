@@ -365,7 +365,7 @@ export function Visualizer({
           return next;
         });
 
-        if (playing) {
+        if (playing || valuesRef.current.some(v => v > 5.2)) {
           animationRef.current = requestAnimationFrame(animateBars);
         }
       };
@@ -983,7 +983,7 @@ export function FadeVisualizer({ playing, analyser }: VisualizerProps) {
         overlayRef.current.style.opacity = opacity.toString();
       }
 
-      if (playing) {
+      if (playing || intensityRef.current > 0.005) {
         animationRef.current = requestAnimationFrame(animate);
       }
     };
@@ -1192,6 +1192,11 @@ export function ConcentricWavesVisualizer({ playing, analyser }: VisualizerProps
     const currentAccent = (THEME_COLORS[theme] || THEME_COLORS.aqua).primary;
 
     const animate = () => {
+      if (document.hidden) {
+        if (playing) animationRef.current = requestAnimationFrame(animate);
+        return;
+      }
+
       if (canvas.width !== canvas.clientWidth || canvas.height !== canvas.clientHeight) {
         canvas.width = canvas.clientWidth;
         canvas.height = canvas.clientHeight;
@@ -1698,17 +1703,28 @@ export function RadialHaloVisualizer({
   const bassEnergyRef = useRef(0);
   const rotationRef = useRef(0);
 
-  // Preload cover image for circular showcase in Zen Mode
+  // Preload cover image for circular showcase in Zen Mode (fallback without CORS if blocked)
   useEffect(() => {
     if (variant !== 'zen' || !coverUrl) {
       coverImgRef.current = null;
       return;
     }
+    let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
+    img.onload = () => { if (!cancelled) coverImgRef.current = img; };
+    img.onerror = () => {
+      if (cancelled) return;
+      const fallback = new Image();
+      fallback.onload = () => { if (!cancelled) coverImgRef.current = fallback; };
+      fallback.src = coverUrl;
+    };
     img.src = coverUrl;
-    img.onload = () => { coverImgRef.current = img; };
-    return () => { img.onload = null; };
+    return () => {
+      cancelled = true;
+      img.onload = null;
+      img.onerror = null;
+    };
   }, [variant, coverUrl]);
 
   useEffect(() => {
@@ -1930,7 +1946,7 @@ export function RadialHaloVisualizer({
         }
       }
 
-      if (playing) {
+      if (playing || bassEnergyRef.current > 0.01 || bars.some(v => v > 0.015) || peaks.some(v => v > 0.015)) {
         animationRef.current = requestAnimationFrame(drawFrame);
       }
     };

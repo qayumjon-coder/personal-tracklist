@@ -80,7 +80,7 @@ export function VolumeControl({ volume, isMuted, onVolumeChange, onToggleMute }:
           onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          className="absolute inset-x-0 -top-2.5 -bottom-2.5 w-full h-[calc(100%+20px)] opacity-0 cursor-pointer"
           aria-label="Volume"
           title={`Volume: ${currentVal}%`}
         />

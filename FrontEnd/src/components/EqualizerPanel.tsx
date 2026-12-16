@@ -34,10 +34,10 @@ function VerticalSlider({ label, value, setter, playClick }: SliderBand & { play
     return Math.round(ratio * 24 - 12);
   }, [value]);
 
-  const onPointerDown = (e: React.PointerEvent) => {
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragging.current = true;
     playClick();
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore unsupported capture */ }
     setter(getValueFromY(e.clientY));
   };
 
@@ -66,29 +66,33 @@ function VerticalSlider({ label, value, setter, playClick }: SliderBand & { play
         aria-valuemin={-12}
         aria-valuemax={12}
         aria-valuenow={value}
-        className="relative flex-1 w-8 cursor-pointer"
+        className="relative flex-1 w-8 cursor-pointer touch-none"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
         onPointerLeave={onPointerUp}
         onKeyDown={(e) => {
           if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
             e.preventDefault();
+            e.stopPropagation();
             setter(clamp(value + 1, -12, 12));
           } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
             e.preventDefault();
+            e.stopPropagation();
             setter(clamp(value - 1, -12, 12));
           } else if (e.key === '0' || e.key === 'Home') {
             e.preventDefault();
+            e.stopPropagation();
             setter(0);
           }
         }}
       >
         {/* Track line */}
-        <div className="absolute left-1/2 top-0 bottom-0 w-[2px] -translate-x-1/2 bg-[var(--text-secondary)]/20" />
+        <div className="absolute left-1/2 top-0 bottom-0 w-[2px] -translate-x-1/2 bg-[var(--text-secondary)]/20 pointer-events-none" />
 
         {/* Zero mark */}
-        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-[1px] bg-[var(--text-secondary)]/60" style={{ boxShadow: '0 0 4px var(--text-secondary)' }} />
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-[1px] bg-[var(--text-secondary)]/60 pointer-events-none" style={{ boxShadow: '0 0 4px var(--text-secondary)' }} />
 
         {/* Fill above/below zero */}
         {value !== 0 && (() => {
@@ -99,7 +103,7 @@ function VerticalSlider({ label, value, setter, playClick }: SliderBand & { play
           const height = Math.abs(thumbTop - zeroTop);
           return (
             <div
-              className="absolute left-1/2 -translate-x-1/2 w-[2px]"
+              className="absolute left-1/2 -translate-x-1/2 w-[2px] pointer-events-none"
               style={{
                 top: `${top}%`,
                 height: `${height}%`,

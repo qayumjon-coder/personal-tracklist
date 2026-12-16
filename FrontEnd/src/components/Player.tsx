@@ -71,17 +71,17 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
   // Show toast if redirected from Upload due to expired/missing permission
   useEffect(() => {
     const state = location.state as { uploadRedirect?: string } | null;
-    if (state?.uploadRedirect === 'expired') {
+    if (!state?.uploadRedirect) return;
+    if (state.uploadRedirect === 'expired') {
       toast.error('Upload ruxsatingiz muddati tugagan yoki bekor qilingan.', { duration: 5000 });
-    } else if (state?.uploadRedirect === 'pending') {
+    } else if (state.uploadRedirect === 'pending') {
       toast.info("So'rovingiz hali ko'rib chiqilmagan. Ruxsat berilguncha kuting.", { duration: 5000 });
     }
-    // Clear state so toast doesn't repeat on re-renders
-    window.history.replaceState({}, '', location.pathname);
+    // Clear redirect state only (preserve ?track=ID until App reads it)
+    window.history.replaceState({}, '', `${location.pathname}${location.search}`);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const [isConfigMenuOpen, setIsConfigMenuOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [isKaraokeOpen, setIsKaraokeOpen] = useState(false);
   const [isHotkeysOpen, setIsHotkeysOpen] = useState(false);
@@ -319,15 +319,15 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
 
   const toggleLike = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const current = songs[player.index];
-    if (!current) return;
+    const targetSong = songs[safeIndex];
+    if (!targetSong) return;
 
     setLikedIds(prev => {
       const next = new Set(prev);
-      if (next.has(current.id)) {
-        next.delete(current.id);
+      if (next.has(targetSong.id)) {
+        next.delete(targetSong.id);
       } else {
-        next.add(current.id);
+        next.add(targetSong.id);
       }
       // Persist to localStorage
       localStorage.setItem('fronto_liked_ids', JSON.stringify([...next]));
@@ -336,16 +336,6 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
   };
 
   // Search Logic with History
-
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && zenMode) {
-        setZenMode(false);
-      }
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [zenMode, setZenMode]);
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
@@ -367,7 +357,6 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
   useScrollLock(
     isSearchOpen ||
     isKaraokeOpen ||
-    isConfigMenuOpen ||
     isMobilePlaylistOpen ||
     isEqOpen ||
     isHotkeysOpen ||
@@ -378,8 +367,13 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
 
   // Keyboard Shortcuts
   useEffect(() => {
+    const hasExternalModalOpen = () =>
+      Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(
+        el => el.getAttribute('aria-label') !== 'Zen focus mode'
+      );
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Allow Escape even if search/modal is open
+      // Allow Escape even if search/modal is open (respect topmost modal before Zen mode)
       if (e.code === 'Escape') {
         if (isSearchOpen) setIsSearchOpen(false);
         else if (isKaraokeOpen) setIsKaraokeOpen(false);
@@ -388,12 +382,20 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
         else if (isUploadModalOpen) setIsUploadModalOpen(false);
         else if (isHotkeysOpen) setIsHotkeysOpen(false);
         else if (isShareMenuOpen) setIsShareMenuOpen(false);
-        else if (zenMode) setZenMode(false);
+        else if (zenMode && !hasExternalModalOpen()) setZenMode(false);
         return;
       }
 
-      // Don't trigger player shortcuts while Command Palette / Search is open
-      if (isSearchOpen) return;
+      // Don't trigger player shortcuts while any modal/dialog is open
+      if (
+        isSearchOpen ||
+        isKaraokeOpen ||
+        isEqOpen ||
+        isQrModalOpen ||
+        isUploadModalOpen ||
+        isHotkeysOpen ||
+        hasExternalModalOpen()
+      ) return;
 
       // Don't trigger if user is typing in an input, textarea, select, or contentEditable
       const target = e.target as HTMLElement | null;
@@ -467,14 +469,29 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
     // Check if already in playlist (locally)
     if (songs.some(s => s.id === song.id)) {
       toast.error('Song already in playlist');
-      return;
+      return false;
     }
 
     const res = await onAddToPlaylist(song);
     if (res.success) {
       toast.success(res.message);
+      return true;
     } else {
       toast.error(res.message);
+      return false;
+    }
+  };
+
+  const handlePlayAnySong = async (song: Song) => {
+    const idx = songs.findIndex(s => s.id === song.id);
+    if (idx !== -1) {
+      player.selectSong(idx);
+      return;
+    }
+    pendingAutoPlaySongIdRef.current = song.id;
+    const added = await handleAddSong(song);
+    if (!added) {
+      pendingAutoPlaySongIdRef.current = null;
     }
   };
 
@@ -758,9 +775,9 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
         <div role="dialog" aria-modal="true" aria-label="Zen focus mode" className="fixed inset-0 z-[100] bg-black flex flex-col items-center justify-center overflow-hidden animate-in fade-in duration-500">
           <div className="absolute inset-0 bg-gradient-to-b from-black via-transparent to-black z-[105] pointer-events-none" />
           
-          <div className="absolute top-24 z-[110] text-center pointer-events-none">
-            <h2 className="text-4xl md:text-6xl font-mono text-white font-bold tracking-[0.2em] drop-shadow-[0_0_20px_rgba(var(--accent-rgb),1)]">{current?.title || 'NO TRACK'}</h2>
-            <p className="text-xl md:text-2xl font-mono text-[var(--accent)] mt-6 tracking-widest drop-shadow-[0_0_10px_rgba(var(--accent-rgb),0.5)]">{current?.artist || 'UNKNOWN'}</p>
+          <div className="absolute top-8 sm:top-16 inset-x-0 px-4 z-[110] text-center pointer-events-none">
+            <h2 className="text-2xl sm:text-4xl md:text-6xl font-mono text-white font-bold tracking-[0.15em] sm:tracking-[0.2em] truncate drop-shadow-[0_0_20px_rgba(var(--accent-rgb),1)]">{current?.title || 'NO TRACK'}</h2>
+            <p className="text-sm sm:text-xl md:text-2xl font-mono text-[var(--accent)] mt-2 sm:mt-4 tracking-widest truncate drop-shadow-[0_0_10px_rgba(var(--accent-rgb),0.5)]">{current?.artist || 'UNKNOWN'}</p>
           </div>
           
           <div className="absolute inset-0 opacity-90 pointer-events-none">
@@ -775,8 +792,8 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
              />
           </div>
 
-          <div className="absolute bottom-12 z-[110] text-[var(--text-secondary)] opacity-40 text-xs font-mono uppercase tracking-[0.4em]">
-             Press ESC or type 'zen' to exit Zen Mode
+          <div className="hidden md:block absolute bottom-12 z-[110] text-[var(--text-secondary)] opacity-60 text-xs font-mono uppercase tracking-[0.4em]">
+             Press ESC to exit Zen Mode
           </div>
 
           {/* Mobile exit button — ESC yo'q mobilda */}
@@ -811,7 +828,7 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
               </div>
             </div>
           )}
-          <div className="relative w-full flex flex-col md:flex-row overflow-hidden min-h-[460px] md:h-[640px] lg:h-[690px] border border-[var(--text-secondary)] bg-[var(--bg-main)] shadow-[0_0_40px_rgba(var(--accent-rgb),0.1)] text-base md:text-lg">
+          <div className="relative w-full flex flex-col md:flex-row overflow-hidden min-h-[460px] md:h-[670px] lg:h-[700px] border border-[var(--text-secondary)] bg-[var(--bg-main)] shadow-[0_0_40px_rgba(var(--accent-rgb),0.1)] text-base md:text-lg">
             {/* Decorative Corners */}
             <div className="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-[var(--accent)] z-20"></div>
             <div className="absolute top-0 right-0 w-4 h-4 border-t-2 border-r-2 border-[var(--accent)] z-20"></div>
@@ -869,6 +886,7 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                     onTouchStart={onTouchStart}
                     onTouchMove={onTouchMove}
                     onTouchEnd={onTouchEndEvent}
+                    onTouchCancel={onTouchEndEvent}
                     style={{
                       transform: touchStartX !== null ? `translateX(${coverDragDistance}px) rotate(${coverDragDistance * 0.05}deg)` : '',
                       opacity: touchStartX !== null ? Math.max(0.2, 1 - Math.abs(coverDragDistance) / 250) : 1,
@@ -891,7 +909,7 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                     {/* Album art sleeve + optional emerging Vinyl LP disc or Radial Halo */}
                     <div className={`relative shrink-0 transition-transform duration-700 ease-out ${visualizerMode === 'vinyl' ? '-translate-x-7 sm:-translate-x-10' : ''}`}>
                       {visualizerMode === 'halo' && (
-                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[240%] h-[240%] pointer-events-none z-0">
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[215%] h-[215%] sm:w-[235%] sm:h-[235%] pointer-events-none z-0">
                           <RadialHaloVisualizer
                             playing={player.playing}
                             analyser={player.analyser}
@@ -949,20 +967,20 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                           </div>
                         )}
                       </div>
-                    </div>
 
-                    {/* Cover Art Reflection */}
-                    <div className="relative w-44 sm:w-52 md:w-56 lg:w-60 h-8 overflow-hidden pointer-events-none -mt-0.5 hidden md:block">
-                      <img
-                        src={current?.coverUrl || '/default-cover.png'}
-                        alt=""
-                        className="w-full h-44 sm:h-52 md:h-56 lg:h-60 object-cover transform scale-y-[-1] opacity-20"
-                        style={{ 
-                          maskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.4) 0%, transparent 100%)',
-                          WebkitMaskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.4) 0%, transparent 100%)',
-                          filter: 'blur(2px) saturate(0.5)'
-                        }}
-                      />
+                      {/* Cover Art Reflection (moves with sleeve in vinyl mode) */}
+                      <div className="relative w-44 sm:w-52 md:w-56 lg:w-60 h-8 overflow-hidden pointer-events-none -mt-0.5 hidden md:block">
+                        <img
+                          src={current?.coverUrl || '/default-cover.png'}
+                          alt=""
+                          className="w-full h-44 sm:h-52 md:h-56 lg:h-60 object-cover transform scale-y-[-1] opacity-20"
+                          style={{ 
+                            maskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.4) 0%, transparent 100%)',
+                            WebkitMaskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.4) 0%, transparent 100%)',
+                            filter: 'blur(2px) saturate(0.5)'
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1214,11 +1232,10 @@ export function Player({ songs, loading, error, player, onOpenSettings, onAddToP
                 onDrawerTouchMove={onDrawerTouchMove}
                 onDrawerTouchEnd={onDrawerTouchEnd}
                 drawerTouchStartY={drawerTouchStartY}
-                isConfigMenuOpen={isConfigMenuOpen}
-                setIsConfigMenuOpen={setIsConfigMenuOpen}
                 onRemoveFromPlaylist={onRemoveFromPlaylist}
                 onBulkRemove={onBulkRemove}
                 onReorderPlaylist={onReorderPlaylist}
+                onPlayAnySong={handlePlayAnySong}
                 localFilesInfo={localFilesInfo}
                 isCached={isCached}
                 hasMore={hasMore}

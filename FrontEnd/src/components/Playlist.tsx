@@ -16,6 +16,8 @@ interface PlaylistProps {
   onRemove?: (id: number) => void;
   onBulkRemove?: (ids: number[]) => void;
   onReorder?: (startIndex: number, endIndex: number) => void;
+  isReorderDisabled?: boolean;
+  resetPageKey?: string;
   isCached?: (id: number) => boolean;
   onAddToQueue?: (song: Song) => void;
   localFilesInfo?: {
@@ -28,7 +30,7 @@ interface PlaylistProps {
   }
 }
 
-export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRemove, onReorder, localFilesInfo, isCached, onAddToQueue }: PlaylistProps) {
+export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRemove, onReorder, isReorderDisabled = false, resetPageKey, localFilesInfo, isCached, onAddToQueue }: PlaylistProps) {
   const { playClick, playHover } = useSoundEffects();
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [activeMenuId, setActiveMenuId] = useState<number | null>(null);
@@ -42,10 +44,15 @@ export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRem
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 15;
 
-  // Reset pagination to page 1 whenever the song list changes (filter, search, category)
+  // Reset pagination only when filter/tab changes; clamp page if list shrinks
   useEffect(() => {
     setCurrentPage(1);
-  }, [songs]);
+  }, [resetPageKey]);
+
+  useEffect(() => {
+    const maxPage = Math.max(1, Math.ceil(songs.length / itemsPerPage));
+    setCurrentPage(prev => (prev > maxPage ? maxPage : prev));
+  }, [songs.length]);
 
   const totalPages = Math.ceil(songs.length / itemsPerPage);
   const paginatedSongs = songs.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
@@ -203,10 +210,10 @@ export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRem
   };
 
   return (
-    <div className="flex flex-col h-full bg-black/20 font-mono w-full overflow-hidden">
+    <div className="flex flex-col flex-1 min-h-0 bg-black/20 font-mono w-full overflow-hidden">
       {/* Playlist Header/Actions */}
-      <div className="flex items-center justify-between p-3 border-b border-[var(--text-secondary)]/10 bg-black/30 backdrop-blur-md sticky top-0 z-30 w-full">
-        <div className="flex items-center gap-2 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3 border-b border-[var(--text-secondary)]/10 bg-black/30 backdrop-blur-md sticky top-0 z-30 w-full">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
           {isSelectionMode ? (
             <button
               onClick={() => { playClick(); selectAll(); }}
@@ -218,7 +225,7 @@ export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRem
               </span>
             </button>
           ) : (
-            <div className="flex items-center gap-2 pl-1 truncate">
+            <div className="flex flex-wrap items-center gap-2 pl-1 min-w-0">
               <div className="w-1.5 h-1.5 bg-[var(--accent)] animate-pulse shadow-[0_0_8px_var(--accent)] shrink-0"></div>
               <span className="text-[9px] text-white/80 font-bold tracking-widest uppercase truncate flex items-center gap-3">
                 {songs.length} TRACKS
@@ -306,7 +313,7 @@ export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRem
           </div>
         ) : (
         <DragDropContext onDragEnd={handleDragEnd}>
-          <Droppable droppableId="playlist-droppable" isDropDisabled={viewMode === 'grid'}>
+          <Droppable droppableId="playlist-droppable" isDropDisabled={viewMode === 'grid' || isReorderDisabled}>
             {(provided) => (
               <div ref={provided.innerRef} {...provided.droppableProps} className={viewMode === 'grid' ? "contents" : "flex flex-col gap-0.5"}>
                 {paginatedSongs.map((song, index) => {
@@ -319,7 +326,7 @@ export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRem
                       <div
                         key={song.id}
                         data-active={isActive}
-                        className={`relative group/item aspect-square border transition-all duration-300 ${isActive ? 'border-[var(--accent)] shadow-[0_0_15px_rgba(var(--accent-rgb),0.4)]' : 'border-[var(--text-secondary)]/20 hover:border-[var(--accent)]/50'}`}
+                        className={`relative group/item aspect-square border transition-all duration-300 ${isMenuOpen ? 'z-40' : ''} ${isActive ? 'border-[var(--accent)] shadow-[0_0_15px_rgba(var(--accent-rgb),0.4)]' : 'border-[var(--text-secondary)]/20 hover:border-[var(--accent)]/50'}`}
                       >
                         {/* Selection Checkbox */}
                         {(isSelectionMode || isSelected) && (
@@ -348,7 +355,11 @@ export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRem
 
                           {/* Dropdown Menu */}
                           {isMenuOpen && (
-                            <div className="absolute right-0 top-full mt-1 w-36 bg-[var(--bg-main)] border border-[var(--text-secondary)]/30 z-50 shadow-2xl animate-in fade-in zoom-in-95 duration-200 backdrop-blur-xl">
+                            <div className={`absolute top-full mt-1 w-36 bg-[var(--bg-main)] border border-[var(--text-secondary)]/30 z-50 shadow-2xl backdrop-blur-xl ${
+                              index % 2 === 0 ? 'left-0' : 'right-0'
+                            } ${
+                              index % 3 === 0 ? 'lg:left-0 lg:right-auto' : 'lg:right-0 lg:left-auto'
+                            }`}>
                               <button
                                 type="button"
                                 onClick={(e) => { e.stopPropagation(); toggleSelect(song.id); }}
@@ -417,8 +428,9 @@ export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRem
                     );
                   }
 
+                  const canDrag = !isReorderDisabled && song.id >= 0 && Boolean(onReorder);
                   return (
-                    <Draggable key={song.id.toString()} draggableId={song.id.toString()} index={index} isDragDisabled={false}>
+                    <Draggable key={song.id.toString()} draggableId={song.id.toString()} index={index} isDragDisabled={!canDrag}>
                       {(provided, snapshot) => {
                         const child = (
                           <div
@@ -426,11 +438,13 @@ export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRem
                             {...provided.draggableProps}
                             style={provided.draggableProps.style}
                             data-active={isActive}
-                            className={`relative group/item flex items-center w-full ${snapshot.isDragging ? 'z-50 shadow-2xl bg-black/90 border border-[var(--accent)] scale-[1.02]' : 'transition-all duration-300'} ${isActive ? 'playlist-active-bg' : 'hover:bg-white/5'} ${isSelected ? 'bg-[var(--accent)]/10' : ''}`}
+                            className={`relative group/item flex items-center w-full ${isMenuOpen ? 'z-40' : ''} ${snapshot.isDragging ? 'z-50 shadow-2xl bg-black/90 border border-[var(--accent)] scale-[1.02]' : 'transition-all duration-300'} ${isActive ? 'playlist-active-bg' : 'hover:bg-white/5'} ${isSelected ? 'bg-[var(--accent)]/10' : ''}`}
                           >
-                            <div {...provided.dragHandleProps} className="text-white/40 hover:text-[var(--accent)] cursor-grab active:cursor-grabbing p-2 pl-3">
-                              <GripVertical size={14} />
-                            </div>
+                            {canDrag && (
+                              <div {...provided.dragHandleProps} className="text-white/40 hover:text-[var(--accent)] cursor-grab active:cursor-grabbing p-2 pl-3">
+                                <GripVertical size={14} />
+                              </div>
+                            )}
                             {/* Active Indicator Bar */}
                             {isActive && (
                               <div className="absolute top-0 bottom-0 left-0 w-1 bg-[var(--accent)] shadow-[0_0_10px_var(--accent)] z-10"></div>
@@ -605,7 +619,12 @@ export function Playlist({ songs, currentSong, onSelectSong, onRemove, onBulkRem
         isOpen={deleteModalOpen}
         onClose={() => setDeleteModalOpen(false)}
         onConfirm={confirmDelete}
-        songTitle={deleteTarget?.title}
+        songTitle={
+          deleteTarget?.title ??
+          (deleteTarget?.type === 'bulk' && selectedIds.size === 1
+            ? songs.find(s => selectedIds.has(s.id))?.title
+            : undefined)
+        }
         count={deleteTarget?.type === 'bulk' ? selectedIds.size : undefined}
       />
     </div>

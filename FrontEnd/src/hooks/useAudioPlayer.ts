@@ -599,6 +599,7 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
 
   const next = () => {
     if (songs.length === 0) return;
+    void ensureAudioContext();
     // If there's something in the queue, play that first
     if (queue.length > 0) {
       const [nextSong, ...rest] = queue;
@@ -630,6 +631,7 @@ export function useAudioPlayer(songs: { url: string; id?: number; title?: string
 
   const prev = () => {
     if (songs.length === 0) return;
+    void ensureAudioContext();
     if (shuffle && historyRef.current.length > 0) {
       const lastIdx = historyRef.current.pop()!;
       if (lastIdx >= 0 && lastIdx < songs.length) {

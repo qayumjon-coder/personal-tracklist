@@ -30,8 +30,11 @@ export function PlaybackControls({
     <div className="flex items-center justify-center gap-3 sm:gap-5 md:gap-8 z-30 relative w-full">
       {/* Shuffle */}
       <button
+        type="button"
         onClick={() => { playClick(); onToggleShuffle(); }}
         onMouseEnter={playHover}
+        aria-pressed={shuffle}
+        aria-label={`Shuffle: ${shuffle ? 'ON' : 'OFF'}`}
         className={`glass-playback-btn w-10 h-10 sm:w-12 sm:h-12 hover:scale-105 transition-all duration-200 ${
           shuffle 
             ? '!border-[var(--accent)] !bg-[var(--accent)]/25 !text-[var(--accent)] shadow-[0_0_18px_rgba(var(--accent-rgb),0.4),inset_0_0_10px_rgba(var(--accent-rgb),0.2)]' 
@@ -54,9 +57,11 @@ export function PlaybackControls({
 
       {/* Play/Pause (Hero Centerpiece) */}
       <button
+        type="button"
         onClick={() => { playClick(); playing ? onPause() : onPlay(); }}
         onMouseEnter={playHover}
-        className={`glass-playback-btn w-12 h-12 sm:w-16 sm:h-16 shrink-0 transition-all duration-300 group hover:scale-105 hover:!bg-[var(--accent)] hover:!text-black hover:shadow-[0_0_30px_var(--accent-glow)] ${
+        aria-label={playing ? "Pause" : "Play"}
+        className={`glass-playback-btn w-12 h-12 sm:w-16 sm:h-16 shrink-0 transition-all duration-300 group hover:scale-105 hover:![background:var(--accent)] hover:!text-black hover:shadow-[0_0_30px_var(--accent-glow)] ${
           playing
             ? '!border-[var(--accent)] !bg-[var(--accent)]/20 text-[var(--accent)] shadow-[0_0_25px_rgba(var(--accent-rgb),0.45),inset_0_0_15px_rgba(var(--accent-rgb),0.25)]'
             : '!border-[var(--accent)]/70 text-[var(--accent)] shadow-[0_0_18px_rgba(var(--accent-rgb),0.25)]'
@@ -82,8 +87,11 @@ export function PlaybackControls({
 
       {/* Repeat */}
       <button
+        type="button"
         onClick={() => { playClick(); onToggleRepeat(); }}
         onMouseEnter={playHover}
+        aria-pressed={repeat !== 'off'}
+        aria-label={`Repeat: ${repeat}`}
         className={`glass-playback-btn w-10 h-10 sm:w-12 sm:h-12 hover:scale-105 transition-all duration-200 ${
           repeat !== 'off' 
             ? '!border-[var(--accent)] !bg-[var(--accent)]/25 !text-[var(--accent)] shadow-[0_0_18px_rgba(var(--accent-rgb),0.4),inset_0_0_10px_rgba(var(--accent-rgb),0.2)]' 

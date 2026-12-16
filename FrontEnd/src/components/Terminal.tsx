@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { X } from 'lucide-react';
 import { useSettings } from '../contexts/SettingsContext';
+import { useScrollLock } from '../hooks/useScrollLock';
 
 type ThemeType = "aqua" | "green" | "amber" | "pink" | "red" | "neon" | "toxic" | "sunset" | "matrix";
 type VisualizerMode = "bars" | "wave" | "multiwave" | "fade" | "scale" | "aurora" | "stars" | "hex" | "vinyl" | "halo" | "off";
@@ -30,17 +32,21 @@ export function Terminal({ isVisible, player, songs, onClose, onSystemCrash }: T
     { id: 'init-7', type: 'system', text: 'Fronto Music Terminal v1.0.0. Type "help" for a list of available commands.' }
   ]);
   const [input, setInput] = useState('');
-  const [cursorPos, setCursorPos] = useState(0);
   const [commandHistory, setCommandHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const keystrokeCtxRef = useRef<AudioContext | null>(null);
+  const timeoutsRef = useRef<number[]>([]);
   const { setTheme, setVisualizerMode, zenMode, setZenMode, matrixBg, setMatrixBg } = useSettings();
 
+  useScrollLock(isVisible);
+
   useEffect(() => {
+    const timers = timeoutsRef.current;
     return () => {
+      timers.forEach((id) => window.clearTimeout(id));
       if (keystrokeCtxRef.current && keystrokeCtxRef.current.state !== 'closed') {
         keystrokeCtxRef.current.close().catch(() => {});
       }
@@ -202,10 +208,11 @@ export function Terminal({ isVisible, player, songs, onClose, onSystemCrash }: T
       case 'sudo':
         if (args.join(' ') === 'rm -rf /') {
           addHistory('error', 'FATAL ERROR: ROOT DIRECTORY DELETION INITIATED...');
-          setTimeout(() => {
+          const crashTimer = window.setTimeout(() => {
             onSystemCrash();
             onClose();
           }, 1000);
+          timeoutsRef.current.push(crashTimer);
         } else {
           addHistory('error', 'Permission denied.');
         }
@@ -213,16 +220,19 @@ export function Terminal({ isVisible, player, songs, onClose, onSystemCrash }: T
 
       case 'ssh':
       case 'hack':
-      case 'login':
+      case 'login': {
         const target = args[0] || 'admin@fronto-server';
         addHistory('response', `Initiating secure connection to ${target}...`);
-        
-        setTimeout(() => addHistory('system', 'Bypassing Node-1 firewall [||||      ] 42%'), 1000);
-        setTimeout(() => addHistory('system', 'Bypassing Node-1 firewall [||||||||||] 100%'), 2200);
-        setTimeout(() => addHistory('system', `Attempting Dictionary Attack on ${target}...`), 3000);
-        setTimeout(() => addHistory('error', 'ACCESS DENIED: Unauthorized Intrusion Detected.'), 4800);
-        setTimeout(() => addHistory('error', 'SECURITY COUNTERMEASURES ACTIVATED. IP Logged.'), 5500);
+
+        timeoutsRef.current.push(
+          window.setTimeout(() => addHistory('system', 'Bypassing Node-1 firewall [||||      ] 42%'), 1000),
+          window.setTimeout(() => addHistory('system', 'Bypassing Node-1 firewall [||||||||||] 100%'), 2200),
+          window.setTimeout(() => addHistory('system', `Attempting Dictionary Attack on ${target}...`), 3000),
+          window.setTimeout(() => addHistory('error', 'ACCESS DENIED: Unauthorized Intrusion Detected.'), 4800),
+          window.setTimeout(() => addHistory('error', 'SECURITY COUNTERMEASURES ACTIVATED. IP Logged.'), 5500)
+        );
         break;
+      }
 
       default:
         addHistory('error', `Command not found: ${mainCommand}. Type "help" for available commands.`);
@@ -281,9 +291,10 @@ export function Terminal({ isVisible, player, songs, onClose, onSystemCrash }: T
         setInput('');
       }
     } else if (e.key === 'Escape') {
+      e.stopPropagation();
       onClose();
     } else if (e.key === ' ') {
-      const commands = ['play', 'pause', 'next', 'prev', 'vol', 'theme', 'vis', 'zen', 'matrix', 'ls', 'list', 'nowplaying', 'np', 'clear', 'exit', 'quit', 'sudo rm -rf /'];
+      const commands = ['help', 'play', 'pause', 'next', 'prev', 'vol', 'theme', 'vis', 'visualizer', 'zen', 'matrix', 'ls', 'list', 'nowplaying', 'np', 'ssh', 'hack', 'login', 'clear', 'exit', 'quit'];
       const themes = ["aqua", "green", "amber", "pink", "red", "neon", "toxic", "sunset", "matrix"];
       const visModes = ["bars", "wave", "multiwave", "fade", "scale", "aurora", "stars", "hex", "vinyl", "halo", "off"];
       
@@ -295,7 +306,6 @@ export function Terminal({ isVisible, player, songs, onClose, onSystemCrash }: T
           if (match) {
             e.preventDefault();
             setInput(match + ' ');
-            setTimeout(() => setCursorPos(match.length + 1), 0);
           }
         }
       } else if (parts.length === 2) {
@@ -309,9 +319,7 @@ export function Terminal({ isVisible, player, songs, onClose, onSystemCrash }: T
         
         if (match && parts[1].length > 0 && match !== parts[1].toLowerCase()) {
           e.preventDefault();
-          const newVal = cmd + ' ' + match + ' ';
-          setInput(newVal);
-          setTimeout(() => setCursorPos(newVal.length), 0);
+          setInput(cmd + ' ' + match + ' ');
         }
       }
     }
@@ -319,25 +327,41 @@ export function Terminal({ isVisible, player, songs, onClose, onSystemCrash }: T
 
   const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     setInput(e.target.value);
-    setCursorPos(e.target.selectionStart || 0);
-  };
-
-  const handleSelect = (e: React.SyntheticEvent<HTMLInputElement>) => {
-    setCursorPos(e.currentTarget.selectionStart || 0);
   };
 
   return (
-    <div 
-      className={`fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[95vw] max-w-6xl h-[75vh] bg-black/50 backdrop-blur-md z-[9999] border-2 border-[var(--accent)] rounded-xl font-mono text-sm overflow-hidden flex flex-col transition-all duration-300 ease-out shadow-[0_0_50px_rgba(var(--accent-rgb),0.5)] ${
-        isVisible ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-95 pointer-events-none'
+    <div
+      role={isVisible ? 'dialog' : undefined}
+      aria-modal={isVisible ? true : undefined}
+      aria-label="System Terminal"
+      aria-hidden={!isVisible}
+      onClick={() => inputRef.current?.focus()}
+      className={`fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[95vw] max-w-6xl h-[75vh] bg-black/85 backdrop-blur-md z-[9999] border-2 border-[var(--accent)] font-mono text-sm overflow-hidden flex flex-col transition-all duration-300 ease-out shadow-[0_0_50px_rgba(var(--accent-rgb),0.5)] ${
+        isVisible ? 'opacity-100 scale-100 pointer-events-auto visible' : 'opacity-0 scale-95 pointer-events-none invisible'
       }`}
     >
+      <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--accent)]/25 bg-black/40 shrink-0">
+        <span className="text-[10px] tracking-[0.25em] uppercase text-[var(--accent)]/80 font-bold">
+          FRONTO_TERMINAL_V1
+        </span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          aria-label="Close terminal"
+          className="text-white/60 hover:text-[var(--accent)] transition-colors p-1"
+        >
+          <X size={14} />
+        </button>
+      </div>
       <div className="flex-1 overflow-y-auto p-4 custom-scrollbar flex flex-col justify-end">
         <div>
           {history.map((item) => (
             <div 
               key={item.id} 
-              className={`mb-1 whitespace-pre-wrap break-words animate-[fadeIn_0.2s_ease-out_forwards] ${
+              className={`mb-1 whitespace-pre-wrap break-words ${
                 item.type === 'error' ? 'text-red-500' : 
                 item.type === 'command' ? 'text-white font-bold' : 
                 item.type === 'system' ? 'text-gray-400' :
@@ -352,25 +376,18 @@ export function Terminal({ isVisible, player, songs, onClose, onSystemCrash }: T
       </div>
       <div className="p-4 border-t border-[rgba(var(--accent-rgb),0.2)] bg-black/20 flex items-center gap-2 relative">
         <span className="text-[var(--accent)] font-bold drop-shadow-[0_0_5px_rgba(var(--accent-rgb),0.8)] whitespace-nowrap">dev@fronto:~$</span>
-        <div className="flex-1 relative h-[1.5em] flex items-center">
+        <div className="flex-1 relative h-[1.5em] flex items-center overflow-hidden">
           <input
             ref={inputRef}
             type="text"
+            aria-label="Terminal command input"
             value={input}
             onChange={handleInput}
-            onSelect={handleSelect}
-            onKeyUp={handleSelect}
-            onClick={handleSelect}
             onKeyDown={handleKeyDown}
-            className="absolute inset-0 w-full bg-transparent outline-none border-none text-[var(--accent)] focus:ring-0 p-0 font-bold caret-transparent drop-shadow-[0_0_5px_rgba(var(--accent-rgb),0.5)] z-10"
+            className="w-full bg-transparent outline-none border-none text-[var(--accent)] focus:ring-0 p-0 font-bold drop-shadow-[0_0_5px_rgba(var(--accent-rgb),0.5)] z-10"
             spellCheck="false"
             autoComplete="off"
             disabled={!isVisible}
-          />
-          {/* Smooth custom cursor block */}
-          <div 
-            className="absolute h-[1.2em] w-[1ch] bg-[var(--accent)] opacity-60 transition-all duration-100 ease-out shadow-[0_0_10px_var(--accent)] pointer-events-none"
-            style={{ left: `${cursorPos}ch` }}
           />
         </div>
       </div>

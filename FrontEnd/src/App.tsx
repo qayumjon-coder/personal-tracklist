@@ -85,7 +85,7 @@ function MusicApp() {
 
   useEffect(() => {
     if (!loading) {
-      const timer = setTimeout(() => setShowBoot(false), 1500);
+      const timer = setTimeout(() => setShowBoot(false), 1650);
       return () => clearTimeout(timer);
     }
   }, [loading]);
@@ -125,7 +125,7 @@ function MusicApp() {
   return (
       <Router>
         <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: 'rgba(0, 0, 0, 0.8)', border: '1px solid rgba(var(--accent-rgb), 0.2)', color: 'white', backdropFilter: 'blur(10px)' } }} />
-        <div className="w-full min-h-screen flex items-start justify-center p-2 py-12 md:py-0 relative">
+        <div className="w-full min-h-screen flex items-start justify-center p-2 py-3 md:py-0 relative">
           <MatrixBackground />
           {grid && !matrixBg && <div className="retro-grid" />}
           {scanlines && <div className="scanline" />}

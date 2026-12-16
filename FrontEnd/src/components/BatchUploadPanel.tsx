@@ -154,7 +154,7 @@ export function BatchUploadPanel({
 
     window.addEventListener('paste', handleGlobalPaste);
     return () => window.removeEventListener('paste', handleGlobalPaste);
-  }, [activeItemId, items]);
+  }, [activeItemId]);
   
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -694,6 +694,7 @@ export function BatchUploadPanel({
                       key={item.id}
                       onClick={() => setActiveItemId(item.id)}
                       onMouseEnter={() => setActiveItemId(item.id)}
+                      onMouseLeave={() => setActiveItemId(null)}
                       className={`grid grid-cols-[55px_45px_minmax(140px,2fr)_minmax(110px,1.5fr)_minmax(90px,1fr)_50px_45px_35px] gap-2.5 p-2.5 items-center transition-all ${
                         activeItemId === item.id ? 'ring-1 ring-[var(--accent)]/50 bg-[var(--accent)]/5' : ''
                       } ${
@@ -744,7 +745,7 @@ export function BatchUploadPanel({
                             activeItemId === item.id ? 'border-[var(--accent)] shadow-[0_0_8px_rgba(var(--accent-rgb),0.3)]' : 'border-white/20'
                           }`}
                         />
-                        <div className="absolute inset-0 bg-black/85 opacity-0 group-hover/cover:opacity-100 flex items-center justify-center gap-1 transition-opacity">
+                        <div className="absolute inset-0 bg-black/85 opacity-100 sm:opacity-0 sm:group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 flex items-center justify-center gap-1 transition-opacity">
                           {/* Paste Button */}
                           <button
                             type="button"
@@ -755,6 +756,7 @@ export function BatchUploadPanel({
                             }}
                             className="p-1 bg-[var(--accent)] text-black hover:scale-110 transition-transform"
                             title="Clipboard'dan qo'yish (Ctrl+V)"
+                            aria-label={`Paste cover for ${item.title}`}
                           >
                             <Clipboard size={11} />
                           </button>
@@ -768,9 +770,11 @@ export function BatchUploadPanel({
                             <input
                               type="file"
                               accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                              className="hidden"
+                              aria-label={`Upload cover for ${item.title}`}
+                              className="sr-only"
                               onChange={(e) => {
                                 const file = e.target.files?.[0];
+                                e.target.value = "";
                                 if (file) {
                                   applyCoverToItem(file, item.id);
                                 }
@@ -859,7 +863,7 @@ export function BatchUploadPanel({
               )}
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 w-full sm:w-auto justify-end">
               {successCount > 0 && (
                 <Link
                   to="/"

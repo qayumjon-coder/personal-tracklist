@@ -118,6 +118,10 @@ export function Settings({ isOpen, onClose }: SettingsProps) {
   } = useSettings();
 
   const { playClick, playHover } = useSoundEffects();
+  const playClickRef = useRef(playClick);
+  useEffect(() => {
+    playClickRef.current = playClick;
+  }, [playClick]);
   const [confirmReset, setConfirmReset] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -148,13 +152,13 @@ export function Settings({ isOpen, onClose }: SettingsProps) {
 
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        playClick();
+        playClickRef.current();
         handleClose();
       }
     };
     window.addEventListener("keydown", handleEsc);
     return () => window.removeEventListener("keydown", handleEsc);
-  }, [isOpen, handleClose, playClick]);
+  }, [isOpen, handleClose]);
 
   useEffect(() => {
     return () => {

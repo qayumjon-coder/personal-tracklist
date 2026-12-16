@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Send, Loader2, Clock, CheckCircle, ShieldOff } from 'lucide-react';
 import type { PermissionStatus } from '../hooks/useUploadPermission';
 import { useSettings } from '../contexts/SettingsContext';
+import { useScrollLock } from '../hooks/useScrollLock';
 
 interface UploadRequestModalProps {
   status: PermissionStatus;
@@ -16,16 +18,32 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
   const [loading, setLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+
+  useScrollLock(true);
 
   useEffect(() => {
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus();
+
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('keydown', handleEsc);
+      if (prevFocusRef.current && document.contains(prevFocusRef.current)) {
+        prevFocusRef.current.focus();
+      }
+    };
   }, [onClose]);
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!name.trim()) {
       setSubmitError('Iltimos, ismingizni kiriting.');
       return;
@@ -41,7 +59,7 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
     }
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -49,7 +67,11 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
       className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="relative w-full max-w-md bg-[var(--bg-main)] border border-[var(--accent)]/50 shadow-[0_0_60px_rgba(var(--accent-rgb),0.15)] overflow-hidden">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar bg-[var(--bg-main)] border border-[var(--accent)]/50 shadow-[0_0_60px_rgba(var(--accent-rgb),0.15)] outline-none"
+      >
 
         {/* Top scanline */}
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent opacity-80" />
@@ -68,7 +90,7 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
               UPLOAD ACCESS TERMINAL
             </span>
           </div>
-          <button onClick={onClose} className="text-[var(--text-secondary)] hover:text-red-400 transition-colors">
+          <button type="button" onClick={onClose} aria-label="Close modal" className="text-[var(--text-secondary)] hover:text-red-400 transition-colors">
             <X size={18} />
           </button>
         </div>
@@ -98,12 +120,13 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
               </p>
 
               {/* Re-submit form */}
-              <div className="w-full space-y-3 mt-2 text-left">
+              <form onSubmit={handleSubmit} className="w-full space-y-3 mt-2 text-left">
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--accent)] mb-1.5">
+                  <label htmlFor="upload-req-name-denied" className="block text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--accent)] mb-1.5">
                     {t('req_name_label')} <span className="text-red-400">*</span>
                   </label>
                   <input
+                    id="upload-req-name-denied"
                     type="text"
                     value={name}
                     onChange={e => setName(e.target.value)}
@@ -113,10 +136,11 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--accent)] mb-1.5">
+                  <label htmlFor="upload-req-msg-denied" className="block text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--accent)] mb-1.5">
                     {t('req_msg_label')}
                   </label>
                   <textarea
+                    id="upload-req-msg-denied"
                     value={message}
                     onChange={e => setMessage(e.target.value)}
                     placeholder={t('req_msg_ph')}
@@ -127,24 +151,24 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
                 </div>
 
                 {submitError && (
-                  <div className="text-red-400 text-xs font-mono border border-red-400/30 bg-red-400/5 px-3 py-2">
+                  <div role="alert" className="text-red-400 text-xs font-mono border border-red-400/30 bg-red-400/5 px-3 py-2">
                     ⚠ {submitError}
                   </div>
                 )}
 
                 <div className="flex gap-3">
                   <button
-                    onClick={handleSubmit}
+                    type="submit"
                     disabled={loading}
                     className="flex-1 py-2.5 bg-[var(--accent)] text-[var(--bg-main)] font-bold font-mono text-xs tracking-[0.2em] uppercase hover:opacity-90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     {loading ? <><Loader2 size={12} className="animate-spin" /> {t('req_submitting')}</> : <>{t('req_resubmit')}</>}
                   </button>
-                  <button onClick={onClose} className="px-4 py-2.5 border border-[var(--text-secondary)]/40 text-[var(--text-secondary)] text-xs font-mono hover:border-[var(--text-secondary)] transition-all">
+                  <button type="button" onClick={onClose} className="px-4 py-2.5 border border-[var(--text-secondary)]/40 text-[var(--text-secondary)] text-xs font-mono hover:border-[var(--text-secondary)] transition-all">
                     {t('close_btn')}
                   </button>
                 </div>
-              </div>
+              </form>
             </div>
           )}
 
@@ -174,13 +198,14 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
                 </p>
               </div>
 
-              <div className="space-y-4">
+              <form onSubmit={handleSubmit} className="space-y-4">
                 {/* Name field */}
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--accent)] mb-1.5">
+                  <label htmlFor="upload-req-name" className="block text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--accent)] mb-1.5">
                     {t('req_name_label')} <span className="text-red-400">*</span>
                   </label>
                   <input
+                    id="upload-req-name"
                     type="text"
                     value={name}
                     onChange={e => setName(e.target.value)}
@@ -192,10 +217,11 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
 
                 {/* Message field */}
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--accent)] mb-1.5">
+                  <label htmlFor="upload-req-msg" className="block text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--accent)] mb-1.5">
                     {t('req_msg_label')} <span className="text-[var(--text-secondary)]">{t('req_msg_opt')}</span>
                   </label>
                   <textarea
+                    id="upload-req-msg"
                     value={message}
                     onChange={e => setMessage(e.target.value)}
                     placeholder={t('req_msg_ph')}
@@ -203,17 +229,17 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
                     rows={3}
                     className="w-full bg-black/40 border border-[var(--text-secondary)]/40 px-3 py-2.5 text-sm font-mono focus:outline-none focus:border-[var(--accent)] focus:shadow-[0_0_10px_rgba(var(--accent-rgb),0.1)] transition-all placeholder-[var(--text-secondary)]/40 resize-none"
                   />
-                  <div className="text-right text-[10px] text-[var(--text-secondary)]/50 font-mono mt-1">{message.length}/300</div>
+                  <div className="text-right text-[10px] text-[var(--text-secondary)]/70 font-mono mt-1">{message.length}/300</div>
                 </div>
 
                 {submitError && (
-                  <div className="text-red-400 text-xs font-mono border border-red-400/30 bg-red-400/5 px-3 py-2">
+                  <div role="alert" className="text-red-400 text-xs font-mono border border-red-400/30 bg-red-400/5 px-3 py-2">
                     ⚠ {submitError}
                   </div>
                 )}
 
                 <button
-                  onClick={handleSubmit}
+                  type="submit"
                   disabled={loading}
                   className="w-full py-3 bg-[var(--accent)] text-[var(--bg-main)] font-bold font-mono text-xs tracking-[0.25em] uppercase hover:opacity-90 transition-all shadow-[0_0_20px_rgba(var(--accent-rgb),0.2)] hover:shadow-[0_0_30px_rgba(var(--accent-rgb),0.4)] disabled:opacity-50 flex items-center justify-center gap-2"
                 >
@@ -223,7 +249,7 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
                     <><Send size={14} /> {t('req_submit')}</>
                   )}
                 </button>
-              </div>
+              </form>
             </>
           )}
         </div>
@@ -231,6 +257,7 @@ export function UploadRequestModal({ status, onClose, onSubmit }: UploadRequestM
         {/* Bottom scanline effect */}
         <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[var(--accent)]/40 to-transparent" />
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
